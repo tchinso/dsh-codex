@@ -90,7 +90,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.1.0.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.3.0.tgz).Path)" --config.auto-install-peers=true
 ```
 
 Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
@@ -100,7 +100,7 @@ To update the local package, rebuild and pack it, then reinstall it:
 ```powershell
 npm run build
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.1.0.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.3.0.tgz).Path)" --config.auto-install-peers=true
 ```
 
 The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.
