@@ -1,0 +1,143 @@
+# dsh-codex
+
+[한국어](README.md) | English
+
+An opt-in DeepSeek Harness (DSH) bundle that asks the locally authenticated Codex CLI for an implementation plan. The current DSH agent implements the plan in the existing workspace and can ask Codex to resolve consequential blockers in the same planning session.
+
+## Contents
+
+- [Prerequisites](#prerequisites)
+- [Install](#install)
+- [Model configuration](#model-configuration)
+- [Update and uninstall](#update-and-uninstall)
+- [Build locally](#build-locally)
+- [Use](#use)
+- [Configuration](#configuration)
+- [Isolation and lifecycle](#isolation-and-lifecycle)
+- [Troubleshooting](#troubleshooting)
+- [Compatibility limitations](#compatibility-limitations)
+
+## Prerequisites
+
+- Windows 11, Node.js 24.9 or later, pnpm (or the package manager provided by DSH), and a DSH installation. The integration targets DSH 0.2.2-rc.5. Newer releases may change plugin APIs.
+- A signed-in Codex account. No separate API key is needed for an existing Codex account.
+- A DSH profile with the tools, skills, agents and working-directory services enabled. DSH's package manager requires pnpm, or the package manager provided by the DSH desktop application.
+
+The planner uses the official Codex CLI. Only when its executable is missing does the plugin look for an existing npm installation; if none is found, it uses npm or pnpm to install the official `@openai/codex` in a user-specific directory and retries once. Automatic installation requires network access. Authentication and sandbox errors do not trigger installation, and no model calls are used to check installation.
+
+If you are not already signed in, run `codex login` when `codex` is on PATH. If the plugin installed the CLI into its user-specific directory, sign in from PowerShell with:
+
+```powershell
+node "$env:LOCALAPPDATA\dsh-codex\codex-cli\node_modules\@openai\codex\bin\codex.js" login
+```
+
+Codex must support the CLI options used by this bundle. The plugin fails closed when it cannot establish the required read-only configuration. The planner ignores the user-level Codex configuration for execution, allowing user-only MCP entries to remain in place. It refuses all project configuration layers and non-user MCP entries, including disabled ones, and a non-default model provider because their external capabilities cannot be constrained by the filesystem sandbox.
+
+## Install
+
+Once `tchinso/dsh-codex` is public on GitHub, run in PowerShell:
+
+```powershell
+dsh plugin --profile web add github:tchinso/dsh-codex --config.auto-install-peers=true
+```
+
+Alternatively, use the HTTPS Git URL:
+
+```powershell
+dsh plugin --profile web add git+https://github.com/tchinso/dsh-codex.git --config.auto-install-peers=true
+```
+
+Replace `web` with your DSH profile name and restart that profile. Use the DSH command shipped with Desktop to manage its `desktop` profile. This installs the plugin into DSH, not Codex.
+
+## Model configuration
+
+For the Desktop profile, add or edit `config` in the existing `dsh-codex` entry in `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`. Keep the other entries intact.
+
+```yaml
+- id: dsh-codex
+  name: 'dsh-codex'
+  config:
+    model: gpt-6.2-sol  # Example; omit or leave empty to use the Codex default
+    planningEffort: high
+    replanningEffort: high
+    maxReplans: 5
+    timeoutSeconds: 600
+    resume: true
+```
+
+The plugin's `model` setting takes precedence over the Codex default. Choose a model available in your Codex installation and restart DSH after making changes.
+
+## Update and uninstall
+
+To update to a new GitHub commit, replace `<full-commit-SHA>` with its full commit SHA, then restart the profile:
+
+```powershell
+dsh plugin --profile web add 'github:tchinso/dsh-codex#<full-commit-SHA>' --config.auto-install-peers=true
+```
+
+To uninstall, run the following command and restart the profile:
+
+```powershell
+dsh plugin --profile web remove dsh-codex
+```
+
+## Build locally
+
+From this directory in PowerShell:
+
+```powershell
+npm install
+npm run build
+npm test
+npm pack
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.1.0.tgz).Path)" --config.auto-install-peers=true
+```
+
+Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
+
+To update the local package, rebuild and pack it, then reinstall it:
+
+```powershell
+npm run build
+npm pack
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.1.0.tgz).Path)" --config.auto-install-peers=true
+```
+
+The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.
+
+## Use
+
+In a DSH conversation, explicitly start a task with:
+
+```text
+$dsh-codex Improve the settings UI of this application.
+```
+
+The plugin starts planning before the DSH model's next step. After receiving the plan, the existing DSH agent carries it out. It can call `codex_replan` for a consequential blocker, and `codex_finish` after verification. Ordinary requests do not start Codex. A planning failure stops the requested workflow instead of silently bypassing it.
+
+The initial planning hook includes a bounded, heuristic selection of the current session's earlier discussion. For requests depending on earlier decisions, include the essential details in the invoked message as well. Attachments must be described in text.
+
+## Configuration
+
+DSH exposes the bundle's schema in its plugin settings. Options are the Codex model, independent planning and replanning reasoning efforts, replan limit (default 5), timeout in seconds (default 600), session resumption, and paths to prompt overrides. The default reasoning effort is `high`; an empty model uses the existing Codex default. Use values supported by your installed Codex version. Replanning needs session resumption enabled.
+
+The packaged [planning instructions](prompts/plan.md) and [replanning instructions](prompts/replan.md) can be customized without rebuilding by setting the respective prompt override paths to editable Markdown files outside the installed package. Overrides outside the package survive reinstalls.
+
+## Isolation and lifecycle
+
+The planner requests Codex's read-only sandbox and noninteractive approval policy in the current workspace. On this Windows host, Codex reported that its sandbox needs an update; the plugin refuses to launch a planner until it is ready. A separate minimal model-only call succeeded, but did not verify the sandbox. Configuration can change between the safety preflight and CLI startup, so the preflight does not guarantee isolation. The plugin uses the official CLI's machine-readable events and resumes the exact thread created for the active task; it never uses a global "last session". Calls to a task are serialized, repeated blockers and the replan limit are guarded, and cancellation or timeout terminates plugin-owned processes. The plugin does not delete Codex history.
+
+The plugin collects bounded working-tree metadata and paths, rather than file contents or diffs, without resetting or stashing changes. Codex can inspect the workspace directly under its configured read-only sandbox. The plugin keeps task state in memory: after a DSH restart or plugin reload an interrupted workflow cannot currently be resumed automatically.
+
+## Troubleshooting
+
+- **Codex installation or authentication failed:** check the installation error and npm or pnpm availability, then use the login command above.
+- **CLI installation keeps waiting:** an interrupted process can leave `%LOCALAPPDATA%\dsh-codex\codex-cli\.dsh-codex-install.lock`. Remove the lock only after confirming that no installation is running, then retry.
+- **Configuration cannot be isolated:** the plugin reports the safety check failure. Check Codex CLI compatibility and effective MCP/provider configuration before retrying.
+- **Model or reasoning effort rejected:** select a value supported by the installed Codex CLI and model.
+- **Timeout, cancellation, or replan limit:** the existing working tree remains in place. Resolve the reported issue before starting a new explicit task.
+- **Plugin unavailable:** verify the chosen DSH profile, package installation, service availability, and whether DSH needs a restart.
+
+## Compatibility limitations
+
+DSH's built-in explicit skill gesture in 0.2.2-rc.5 is `/name`; this bundle implements the requested `$dsh-codex` gesture with its own pre-step hook. Actual model behavior after plan delivery depends on the configured DSH model following the skill instructions. DSH 0.3.0 and later have not been tested. Codex CLI support varies by version; unsupported safety options are errors rather than an unsafe fallback. Optional final Codex review is not implemented.

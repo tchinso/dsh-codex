@@ -15,7 +15,7 @@ function fakeSpawn({ servers = {}, mode = 'ok', slow = false, nonUser = false, r
     let input = '';
     p.stdin.on('data', chunk => { input += chunk; });
     const send = obj => p.stdout.write(JSON.stringify(obj) + '\n');
-    if (args[0] === 'app-server') {
+    if (args.includes('app-server')) {
       p.stdin.on('data', () => {
         if (input.includes('"id":1') && !p.initialized) { p.initialized = true; queueMicrotask(() => send({ id: 1, result: {} })); }
         if (input.includes('"id":2') && !p.checked) { p.checked = true; queueMicrotask(() => send({ id: 2, result: { config: { mcp_servers: servers, model_provider: 'openai', model: 'example-model', features: Object.fromEntries(['plugins', 'apps', 'hooks', 'browser_use', 'computer_use', 'multi_agent'].map(name => [name, false])) }, origins: Object.keys(servers).length ? { mcp_servers: { name: { type: nonUser ? 'system' : 'user' } } } : {}, layers: [{ name: { type: nonUser ? 'system' : 'user' }, config: { mcp_servers: servers } }] } })); }
@@ -61,9 +61,28 @@ test('fails before planning when the Windows sandbox is not ready', { skip: proc
 });
 test('auth errors remain actionable without leaking output', async () => {
   const f = fakeSpawn({ mode: 'auth' });
-  await assert.rejects(runCodex({ workspace, prompt: 'task', spawn: f.spawn }), /authentication failed/);
+  let installations = 0;
+  await assert.rejects(runCodex({ workspace, prompt: 'task', spawn: f.spawn, install: async () => { installations++; } }), /authentication failed/);
+  assert.equal(installations, 0);
 });
 test('timeout and cancellation interrupt calls', async () => {
   const f = fakeSpawn({ slow: true });
   await assert.rejects(runCodex({ workspace, prompt: 'task', spawn: f.spawn, timeoutMs: 20 }), /cancelled or timed out/);
+});
+test('installs only after a missing executable and retries with the returned launcher', async () => {
+  const f = fakeSpawn();
+  let installations = 0;
+  const spawn = (command, args, options) => {
+    if (command === 'codex.exe' || command === 'codex') {
+      const p = new EventEmitter();
+      p.stdin = new PassThrough(); p.stdout = new PassThrough(); p.stderr = new PassThrough();
+      queueMicrotask(() => p.emit('error', Object.assign(new Error('missing'), { code: 'ENOENT' })));
+      return p;
+    }
+    return f.spawn(command, args, options);
+  };
+  const result = await runCodex({ workspace, prompt: 'task', spawn, install: async () => { installations++; return { file: process.execPath, prefix: ['launcher.js'] }; } });
+  assert.equal(result.text, 'Complete plan');
+  assert.equal(installations, 1);
+  assert.equal(f.calls[0].options.env.ELECTRON_RUN_AS_NODE, '1');
 });

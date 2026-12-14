@@ -20,10 +20,11 @@
     "skills/",
     "cordis.patch.yml",
     "README.md",
+    "README.en.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "node --check src/index.mjs && node --check src/workflow.mjs && node --check src/context-collector.mjs && node --check src/codex-client.mjs",
+    "build": "node --check src/index.mjs && node --check src/workflow.mjs && node --check src/context-collector.mjs && node --check src/codex-client.mjs && node --check src/codex-install.mjs",
     "test": "node --test"
   },
   "dependencies": {

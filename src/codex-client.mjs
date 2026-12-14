@@ -1,5 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
+import { stat } from 'node:fs/promises';
 import path from 'node:path';
+import { ensureCodex } from './codex-install.mjs';
 
 // These switches also prevent plugin-bundled tools and hooks from escaping the
 // command sandbox. Unsupported switches cause Codex to fail, not fall back.
@@ -26,11 +28,19 @@ function start(command, args, workspace, spawn) {
   // Do not silently select an environment API key over the existing login.
   delete env.OPENAI_API_KEY;
   delete env.CODEX_API_KEY;
-  return spawn(command, args, { cwd: workspace, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+  const file = typeof command === 'string' ? command : command.file;
+  const prefix = typeof command === 'string' ? [] : command.prefix;
+  if (typeof command !== 'string' && file === process.execPath) env.ELECTRON_RUN_AS_NODE = '1';
+  return spawn(file, [...prefix, ...args], { cwd: workspace, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
+function spawnError(error) {
+  if (error?.code === 'ENOENT') return Object.assign(new Error('Codex executable was not found.'), { code: 'CODEX_NOT_FOUND' });
+  return new Error('Codex executable could not be started.');
 }
 
 function classify(message) {
-  if (/unauthori[sz]ed|authentication|not logged in|login required|401|403/i.test(message)) return 'Codex authentication failed. Check codex login status.';
+  if (/unauthori[sz]ed|authentication|not logged in|login required|401|403/i.test(message)) return 'Codex authentication failed. Run codex login; for the private installation see the README login command.';
   if (/rate.limit|usage.limit|quota|429/i.test(message)) return 'Codex rate or usage limit reached. Try again later.';
   if (/model|reasoning.effort/i.test(message)) return 'Codex rejected the selected model or reasoning effort; verify your settings.';
   if (/sandbox/i.test(message)) return 'Codex could not establish its read-only sandbox. Check the local Codex sandbox setup.';
@@ -47,8 +57,8 @@ async function checkConfig({ command, workspace, signal, spawn }) {
     if (signal.aborted) return abort();
     signal.addEventListener('abort', abort, { once: true });
     try { child = start(command, ['app-server', ...flags], workspace, spawn); }
-    catch { return finish(new Error('Codex executable not found. Install the official Codex CLI and ensure codex.exe is on PATH.')); }
-    child.on('error', () => finish(new Error('Codex executable could not be started. Install the official CLI and ensure codex.exe is on PATH.')));
+    catch (error) { return finish(spawnError(error)); }
+    child.on('error', error => finish(spawnError(error)));
     child.on('close', () => finish(new Error('Codex configuration could not be checked safely. Update Codex and verify app-server support.')));
     child.stderr.on('data', chunk => { errText = (errText + chunk.toString()).slice(-8192); });
     child.stdout.setEncoding('utf8');
@@ -129,7 +139,8 @@ async function execute({ command, workspace, prompt, sessionId, model, reasoning
 }
 
 /** Invoke only the official local CLI. The optional spawn argument is for tests. */
-export async function runCodex({ workspace, prompt, sessionId, model, reasoningEffort = 'high', timeoutMs = 600000, signal, spawn = nodeSpawn, command = process.platform === 'win32' ? 'codex.exe' : 'codex' }) {
+let cachedLauncher;
+export async function runCodex({ workspace, prompt, sessionId, model, reasoningEffort = 'high', timeoutMs = 600000, signal, spawn = nodeSpawn, command, install = ensureCodex }) {
   if (!path.isAbsolute(workspace) || typeof prompt !== 'string' || !prompt.trim()) throw new Error('A workspace and nonempty prompt are required.');
   if (sessionId && !uuid.test(sessionId)) throw new Error('Invalid Codex session identity.');
   if (!efforts.has(reasoningEffort)) throw new Error('Unsupported Codex reasoning effort.');
@@ -140,7 +151,19 @@ export async function runCodex({ workspace, prompt, sessionId, model, reasoningE
   if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(abort, timeoutMs);
   try {
-    const defaults = await checkConfig({ command, workspace, signal: controller.signal, spawn });
-    return await execute({ command, workspace, prompt, sessionId, model: model || defaults.model, reasoningEffort, signal: controller.signal, spawn });
+    let launcher = command || cachedLauncher || (process.platform === 'win32' ? 'codex.exe' : 'codex');
+    let defaults;
+    try { defaults = await checkConfig({ command: launcher, workspace, signal: controller.signal, spawn }); }
+    catch (error) {
+      if (error.code !== 'CODEX_NOT_FOUND' || command) throw error;
+      // ENOENT can also mean that the working directory disappeared.
+      const directory = await stat(workspace).catch(() => null);
+      if (!directory?.isDirectory()) throw new Error('The DSH workspace is unavailable. Restore it and retry.');
+      cachedLauncher = undefined;
+      launcher = await install({ signal: controller.signal });
+      defaults = await checkConfig({ command: launcher, workspace, signal: controller.signal, spawn });
+      cachedLauncher = launcher;
+    }
+    return await execute({ command: launcher, workspace, prompt, sessionId, model: model || defaults.model, reasoningEffort, signal: controller.signal, spawn });
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }
