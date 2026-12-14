@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createWorkflow } from '../src/workflow.mjs';
+import { collectWorkspace } from '../src/context-collector.mjs';
+
+test('planning and replanning keep sessions isolated and preserve task details', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh codex 한글 '));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const calls = [];
+  const runCodex = async options => {
+    calls.push(options);
+    return { sessionId: options.sessionId || `thread-${calls.length}`, text: `answer ${calls.length}` };
+  };
+  const collectWorkspace = async () => ({ text: 'current diff summary', fingerprint: 'unchanged' });
+  const workflow = createWorkflow({}, { runCodex, collectWorkspace });
+  const a = { workspace: dir, sessionId: 'session-a' };
+  const b = { workspace: dir, sessionId: 'session-b' };
+  await assert.rejects(workflow.plan({ request: 'ordinary' }, a), /No active/);
+  const plan = await workflow.plan({ request: '$dsh-codex 정확한 요청', context: 'prior decision' }, { ...a, newTask: true });
+  assert.equal(plan.plan, 'answer 1');
+  assert.match(calls[0].prompt, /\$dsh-codex 정확한 요청/);
+  assert.match(calls[0].prompt, /prior decision/);
+  await workflow.plan({ request: 'other task' }, { ...b, newTask: true });
+  assert.equal((await workflow.plan({ request: '$dsh-codex 정확한 요청' }, a)).plan, 'answer 1');
+  const report = { blocker: 'API missing', completedSteps: 'built X', affectedFiles: 'x.js', errors: 'not found', completedChecks: 'test passed', attemptedSolutions: 'checked API', unresolvedDecisions: 'choose replacement' };
+  const revised = await workflow.replan(report, a);
+  assert.equal(revised.instructions, 'answer 3');
+  assert.equal(calls[2].sessionId, 'thread-1');
+  assert.match(calls[2].prompt, /current diff summary/);
+  assert.match(calls[2].prompt, /test passed/);
+  await assert.rejects(workflow.replan(report, a), /already been escalated/);
+  await assert.rejects(workflow.replan({ ...report, blocker: 'API missing!' }, a), /already been escalated/);
+  await workflow.finish({}, a);
+  await assert.rejects(workflow.replan(report, a), /No active/);
+  assert.equal((await workflow.plan({ request: 'other task' }, b)).plan, 'answer 2');
+});
+
+test('enforces limit, rejects concurrent calls, and cancels on dispose', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-workflow-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const collectWorkspace = async () => ({ text: '', fingerprint: 'a' });
+  const workflow = createWorkflow({ maxReplans: 0 }, { collectWorkspace, runCodex: async () => ({ sessionId: 'thread', text: 'plan' }) });
+  const context = { workspace: dir, sessionId: 's' };
+  await workflow.plan({ request: 'task' }, { ...context, newTask: true });
+  const report = { blocker: 'b', completedSteps: 'x', affectedFiles: 'x', completedChecks: 'x', attemptedSolutions: 'x', unresolvedDecisions: 'x' };
+  await assert.rejects(workflow.replan(report, context), /limit/);
+  let started;
+  const startedPromise = new Promise(resolve => { started = resolve; });
+  const pendingWorkflow = createWorkflow({}, { collectWorkspace, runCodex: ({ signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }); started();
+  }) });
+  const pending = pendingWorkflow.plan({ request: 'task' }, { ...context, newTask: true });
+  await startedPromise;
+  await assert.rejects(pendingWorkflow.plan({ request: 'new' }, { ...context, newTask: true }), /already running/);
+  pendingWorkflow.dispose();
+  await assert.rejects(pending, /cancelled/);
+});
+
+test('collects Git and non-Git state without forwarding sensitive file contents', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-space-한글-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  assert.match((await collectWorkspace(dir, ['src/a.js'])).text, /Non-Git/);
+  execFileSync('git', ['init', '-q', dir]);
+  await writeFile(join(dir, '.env'), 'VERY_SECRET_VALUE');
+  await mkdir(join(dir, 'src'));
+  await writeFile(join(dir, 'src', 'new.js'), 'const answer = 42');
+  const state = await collectWorkspace(dir);
+  assert.match(state.text, /src\/new.js/);
+  assert.doesNotMatch(state.text, /VERY_SECRET_VALUE|\?\? \.env/);
+});
+
+test('editable prompt overrides are read on each call', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-prompt-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const promptFile = join(dir, 'plan.md');
+  await writeFile(promptFile, 'CUSTOM PLANNING');
+  const seen = [];
+  const workflow = createWorkflow({ planPromptPath: promptFile }, {
+    collectWorkspace: async () => ({ text: '', fingerprint: '' }),
+    runCodex: async opts => { seen.push(opts.prompt); return { sessionId: 't', text: 'plan' }; },
+  });
+  await workflow.plan({ request: 'task' }, { workspace: dir, sessionId: 's', newTask: true });
+  assert.match(seen[0], /^CUSTOM PLANNING/);
+});

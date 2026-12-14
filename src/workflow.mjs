@@ -1,0 +1,101 @@
+import { readFile, realpath } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { collectWorkspace } from './context-collector.mjs';
+import { runCodex } from './codex-client.mjs';
+
+const defaultPlan = fileURLToPath(new URL('../prompts/plan.md', import.meta.url));
+const defaultReplan = fileURLToPath(new URL('../prompts/replan.md', import.meta.url));
+const json = value => JSON.stringify(value ?? '', null, 2);
+const words = text => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+const similar = (left, right) => {
+  if (!left.size || !right.size) return false;
+  const common = [...left].filter(word => right.has(word)).length;
+  return common / (left.size + right.size - common) >= 0.85;
+};
+const keyOf = async ({ sessionId, workspace }) => {
+  if (!sessionId || !workspace) throw new Error('DSH did not provide a session and workspace; cannot isolate this task.');
+  return `${sessionId}\0${await realpath(workspace)}`;
+};
+
+export function createWorkflow(config = {}, dependencies = {}) {
+  const run = dependencies.runCodex ?? runCodex;
+  const collect = dependencies.collectWorkspace ?? collectWorkspace;
+  const states = new Map();
+  const active = new Map();
+  let disposed = false;
+
+  async function exclusive(key, signal, action) {
+    if (disposed) throw new Error('Plugin is unloading.');
+    if (active.has(key)) throw new Error('A Codex call is already running for this task.');
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+    active.set(key, controller);
+    try { return await action(controller.signal); }
+    finally { active.delete(key); signal?.removeEventListener('abort', abort); }
+  }
+
+  function options(workspace, prompt, sessionId, effort, signal) {
+    return { workspace, prompt, sessionId, model: config.model || undefined,
+      reasoningEffort: effort || 'high', timeoutMs: (config.timeoutSeconds ?? 600) * 1000, signal };
+  }
+
+  return {
+    async plan(args, context) {
+      const key = await keyOf(context);
+      if (!context.newTask) {
+        const state = states.get(key);
+        if (!state) throw new Error('No active $dsh-codex task. Invoke $dsh-codex explicitly first.');
+        if (state.request !== args.request) throw new Error('The request does not match the active task.');
+        return { status: 'planned', plan: state.plan };
+      }
+      if (typeof args.request !== 'string' || !args.request.trim()) throw new Error('The original user request is required.');
+      return exclusive(key, context.signal, async signal => {
+        states.delete(key);
+        const workspace = await realpath(context.workspace);
+        const [instructions, baseline] = await Promise.all([
+          readFile(config.planPromptPath || defaultPlan, 'utf8'), collect(workspace),
+        ]);
+        const prompt = `${instructions}\n\nWorkspace: ${workspace}\n\nOriginal user request (verbatim):\n${args.request}\n\nRelevant conversation context:\n${json(args.context)}\n\nAdditional task constraints:\n${json(args.constraints)}\n\nInitial workspace state:\n${baseline.text}\n\nInvestigate the workspace directly. Do not modify files or invoke DSH. Return the complete implementation plan to the current DSH agent.`;
+        const result = await run(options(workspace, prompt, undefined, config.planningEffort, signal));
+        if (!result?.sessionId || !result.text?.trim()) throw new Error('Codex returned an incomplete plan or no session ID.');
+        states.set(key, { workspace, request: args.request, context: args.context, constraints: args.constraints,
+          sessionId: result.sessionId, plan: result.text, baseline: baseline.text, replans: 0, blockers: [] });
+        return { status: 'planned', plan: result.text };
+      });
+    },
+    async replan(args, context) {
+      const key = await keyOf(context);
+      return exclusive(key, context.signal, async signal => {
+        const state = states.get(key);
+        if (!state) throw new Error('No active $dsh-codex task.');
+        if (!args.blocker?.trim() || !args.completedSteps || !args.affectedFiles || !args.completedChecks || !args.attemptedSolutions || !args.unresolvedDecisions) {
+          throw new Error('Provide the blocker, completed steps, affected files, checks, attempted solutions, and unresolved decisions.');
+        }
+        if (state.replans >= (config.maxReplans ?? 5)) throw new Error('Replanning limit reached; preserve the work and ask the user how to proceed.');
+        if (config.resume === false) throw new Error('Session resumption is disabled; cannot safely replan this task.');
+        const [instructions, current] = await Promise.all([
+          readFile(config.replanPromptPath || defaultReplan, 'utf8'),
+          collect(state.workspace, Array.isArray(args.affectedFiles) ? args.affectedFiles : []),
+        ]);
+        const normalized = args.blocker.toLowerCase().replace(/\s+/g, ' ').trim();
+        const terms = words(normalized);
+        if (state.blockers.some(previous => previous.fingerprint === current.fingerprint && (previous.text === normalized || similar(previous.terms, terms)))) throw new Error('This blocker has already been escalated without observable workspace progress. Ask the user how to proceed.');
+        state.blockers.push({ text: normalized, terms, fingerprint: current.fingerprint });
+        state.replans++;
+        const prompt = `${instructions}\n\nOriginal task:\n${state.request}\n\nRelevant context and constraints:\n${json({ context: state.context, constraints: state.constraints })}\n\nWorkspace: ${state.workspace}\n\nInitial workspace state:\n${state.baseline}\n\nCurrent workspace state:\n${current.text}\n\nBlocker report from DSH:\n${json(args)}\n\nReturn the decision, remaining implementation and verification steps, and explicitly say whether user input is required. Redispatch means returning instructions to this DSH agent; do not launch DSH or modify project files.`;
+        const result = await run(options(state.workspace, prompt, state.sessionId, config.replanningEffort, signal));
+        if (!result?.text?.trim() || result.sessionId !== state.sessionId) throw new Error('Codex did not resume the expected planning session or returned no instructions.');
+        return { status: 'replanned', instructions: result.text };
+      });
+    },
+    async finish(_args, context) {
+      const key = await keyOf(context);
+      if (active.has(key)) throw new Error('Cannot finish while a Codex call is running.');
+      if (!states.delete(key)) throw new Error('No active $dsh-codex task.');
+      return { status: 'finished' };
+    },
+    dispose() { disposed = true; for (const controller of active.values()) controller.abort(); states.clear(); },
+  };
+}
