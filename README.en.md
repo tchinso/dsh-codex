@@ -90,7 +90,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.3.0.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.3.1.tgz).Path)" --config.auto-install-peers=true
 ```
 
 Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
@@ -100,7 +100,7 @@ To update the local package, rebuild and pack it, then reinstall it:
 ```powershell
 npm run build
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.3.0.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.3.1.tgz).Path)" --config.auto-install-peers=true
 ```
 
 The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.
@@ -115,7 +115,7 @@ $dsh-codex Improve the settings UI of this application.
 
 The DSH agent calls `codex_plan` before implementation, making the planning request visible in the tool-call history. It carries out the returned plan, can call `codex_replan` for a consequential blocker, and calls `codex_finish` after verification. Ordinary requests do not start Codex. A planning failure must stop the workflow.
 
-Calling the tool before implementation depends on the model following the skill instructions; the plugin does not enforce ordering by blocking other tools. If no tool call was recorded, do not assume planning completed.
+When an unexpected situation requires a consequential decision outside the plan, DSH should call `codex_replan` before proceeding. Repeated failures of the same tool produce one reminder to consider replanning, but do not automatically call Codex; DSH still handles routine errors. Calling either tool at the right time depends on the model following the instructions; the plugin does not enforce ordering by blocking other tools. If no tool call was recorded, do not assume the corresponding Codex call completed.
 
 The initial planning hook includes a bounded, heuristic selection of the current session's earlier discussion. For requests depending on earlier decisions, include the essential details in the invoked message as well. Attachments must be described in text.
 
@@ -142,4 +142,4 @@ The plugin collects bounded working-tree metadata and paths, rather than file co
 
 ## Compatibility limitations
 
-DSH's built-in explicit skill gesture in 0.2.2-rc.5 is `/name`; this bundle implements the requested `$dsh-codex` gesture with its own pre-step hook. Actual model behavior after plan delivery depends on the configured DSH model following the skill instructions. DSH 0.3.0 and later have not been tested. Codex CLI support varies by version; unsupported safety options are errors rather than an unsafe fallback. Optional final Codex review is not implemented.
+DSH's built-in explicit skill gesture in 0.2.2-rc.5 is `/name`; this bundle implements the requested `$dsh-codex` gesture with its own pre-step hook. The timing of planning and replanning depends on the configured DSH model following the instructions. Plugin registration was checked in an isolated DSH 0.3.0-rc.2 profile, but the complete workflow with a real model has not been verified. Codex CLI support varies by version; unsupported safety options are errors rather than an unsafe fallback. Optional final Codex review is not implemented.

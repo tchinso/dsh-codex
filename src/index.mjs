@@ -21,6 +21,8 @@ export const Config = z.object({
 
 const skillPath = new URL('../skills/dsh-codex/SKILL.md', import.meta.url)
 const skillContent = readFileSync(skillPath, 'utf8')
+const replanGuidance = 'While executing this plan, call codex_replan before choosing an unplanned consequential design change, a workaround for a missing planned API or incompatible dependency, or proceeding past a stop condition. Call when reasonable attempts repeatedly fail. Fix routine errors within the plan independently. If replanning fails, stop and report the failure.'
+const errorGuidance = 'The same tool has failed repeatedly. Check whether this is a routine error with an obvious fix within the plan. If reasonable attempts have failed or the next step requires an unplanned consequential decision, stop and call codex_replan; do not choose the design change yourself.'
 const textOutput = {
   schema: { type: 'object', additionalProperties: true, properties: {} },
   render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
@@ -110,12 +112,14 @@ export function mount(ctx, workflow) {
       const state = authorized(exec)
       if (state.status === 'planning') throw new Error('Codex planning is already running.')
       if (state.status === 'failed') throw new Error('Codex planning failed. Report the failure and stop this task.')
+      if (state.status === 'replanning') throw new Error('Codex replanning is already running.')
+      if (state.status === 'replan_failed') throw new Error('Codex replanning failed. Report the failure and stop this task.')
       const newTask = state.status === 'pending'
       if (newTask) state.status = 'planning'
       try {
         const result = await workflow.plan({ ...args, request: state.request, context: state.context || args.context }, await runContext(exec.agent, exec.signal, newTask))
         if (newTask) state.status = 'planned'
-        return result
+        return { ...result, workflowGuidance: replanGuidance }
       } catch (error) {
         if (newTask) state.status = 'failed'
         throw error
@@ -125,20 +129,32 @@ export function mount(ctx, workflow) {
 
   disposers.push(ctx.tools.register(defineTool({
     name: 'codex_replan',
-    description: 'Resolve a consequential blocker in the active task.',
+    description: 'Call before changing the plan for an unexpected consequential decision, missing API, incompatibility, stop condition, or repeated failed attempts.',
     parameters: {
-      blocker: { type: 'string', required: true },
-      completedSteps: { type: 'string', required: true },
-      affectedFiles: { type: 'array', items: { type: 'string' }, required: true },
-      errors: { type: 'string', required: true },
-      completedChecks: { type: 'string', required: true },
-      attemptedSolutions: { type: 'string', required: true },
-      unresolvedDecisions: { type: 'string', required: true },
+      blocker: { type: 'string', description: 'What changed or blocked the current plan.', required: true },
+      completedSteps: { type: 'string', description: 'Completed work, or none yet.' },
+      affectedFiles: { type: 'array', items: { type: 'string' }, description: 'Affected paths; use an empty list if unknown.' },
+      errors: { type: 'string', description: 'Relevant errors, or none.' },
+      completedChecks: { type: 'string', description: 'Checks and results, or none yet.' },
+      attemptedSolutions: { type: 'string', description: 'Attempts made, or none yet.' },
+      unresolvedDecisions: { type: 'string', description: 'The consequential decision that needs resolution.', required: true },
     },
     output: textOutput,
     async execute(args, exec) {
-      if (authorized(exec).status !== 'planned') throw new Error('Call codex_plan successfully before replanning.')
-      return workflow.replan(args, await runContext(exec.agent, exec.signal))
+      const state = authorized(exec)
+      if (state.status !== 'planned') throw new Error('Call codex_plan successfully before replanning; stop if replanning has failed.')
+      state.status = 'replanning'
+      state.toolFailures = undefined
+      state.failureReminder = false
+      try {
+        const report = { ...args, completedSteps: args.completedSteps || 'Not reported', affectedFiles: args.affectedFiles || [], errors: args.errors || 'Not reported', completedChecks: args.completedChecks || 'Not reported', attemptedSolutions: args.attemptedSolutions || 'Not reported' }
+        const result = await workflow.replan(report, await runContext(exec.agent, exec.signal))
+        state.status = 'planned'
+        return { ...result, workflowGuidance: replanGuidance }
+      } catch (error) {
+        state.status = 'replan_failed'
+        throw error
+      }
     },
   })))
 
@@ -148,18 +164,46 @@ export function mount(ctx, workflow) {
     parameters: {},
     output: textOutput,
     async execute(args, exec) {
-      if (authorized(exec).status !== 'planned') throw new Error('Call codex_plan successfully before finishing.')
+      if (authorized(exec).status !== 'planned') throw new Error('Call codex_plan successfully before finishing; if replanning failed, stop and report the failure.')
       const result = await workflow.finish(args, await runContext(exec.agent, exec.signal))
       active.delete(exec.agent)
       return result
     },
   })))
 
+  // A repeated error is a cue to reconsider the plan, not an automatic Codex call.
+  // tools/result is a scoped, final-outcome event in DSH 0.2.2 and 0.3.0.
+  disposers.push(ctx.on('tools/result', (exec, result) => {
+    const state = exec.agent && active.get(exec.agent)
+    if (!state || state.status !== 'planned' || exec.name === 'run_code' || exec.name.startsWith('codex_')) return
+    const code = result.error?.info?.code || ''
+    // Bash returns a successful tool result for a non-zero process exit. Inspect
+    // only its documented structured foreground result, never command text.
+    const bash = !result.isError && exec.name === 'bash' && result.value?.kind === 'foreground' ? result.value : undefined
+    const cancelled = /^(ABORTED|ABORTED_BEFORE_DISPATCH|CANCELLED|DENIED|PERMISSION_DENIED|APPROVAL_REJECTED|APPROVAL_CANCELLED|APPROVAL_UNAVAILABLE)$/i.test(code) || bash?.aborted || bash?.stopped || bash?.sandbox?.denied
+    const failed = !cancelled && (result.isError || (bash && (bash.timedOut || (typeof bash.exitCode === 'number' && bash.exitCode !== 0))))
+    if (!failed) {
+      state.toolFailures = undefined
+      state.failureReminder = false
+      return
+    }
+    const count = state.toolFailures?.name === exec.name ? state.toolFailures.count + 1 : 1
+    state.toolFailures = { name: exec.name, count }
+    if (count === 2) state.failureReminder = true
+  }))
+
   disposers.push(ctx.on('agent/pre-step', async ({ agent, messages, signal }, next) => {
     const decision = await next()
     if (decision.kind === 'reject') return decision
     const request = explicitRequest(messages)
-    if (request === undefined) return decision
+    if (request === undefined) {
+      const state = active.get(agent)
+      if (state?.status !== 'planned' || !state.failureReminder) return decision
+      if (signal?.aborted) signal.throwIfAborted()
+      state.failureReminder = false
+      const reminder = createUserMessage({ source: { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' }, content: [{ type: 'text', text: errorGuidance }] })
+      return { ...decision, messages: [...decision.messages, reminder] }
+    }
     if (signal?.aborted) signal.throwIfAborted()
     active.set(agent, { request, context: relevantContext(agent, request), status: 'pending' })
     const injection = createUserMessage({

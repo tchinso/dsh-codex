@@ -9,9 +9,11 @@ Execute the returned implementation plan in the current working tree using exist
 
 Resolve routine implementation errors independently. Do not escalate minor syntax errors, mechanical corrections, or issues that can be resolved without deviating from the plan.
 
-Call codex_replan when unexpected conditions require consequential design decisions, violate explicit stop conditions, invalidate the current plan, or cannot be resolved through reasonable local investigation.
+Stop and call codex_replan before choosing an alternative when an assumption or API in the plan is wrong or missing, an explicit stop condition is met, requirements or existing architecture conflict, an unexpected incompatibility requires a design change, or reasonable attempts repeatedly fail. A plausible workaround is not authorization to change a consequential design decision yourself.
 
-Report the blocker, completed work, affected files, completed checks, error messages, and attempted solutions.
+Call codex_replan as soon as the consequential decision is apparent; do not wait until implementation has failed repeatedly. For routine errors with an obvious fix that stays within the plan, continue independently. Do not call Codex solely because a command failed.
+
+Report the blocker, completed work, affected files, completed checks, error messages, attempted solutions, and the decision needed. Use an empty list or say "none yet" where applicable; do not invent completed checks or attempts.
 
 Continue from the revised plan without reverting completed work or repeating valid checks.
 
