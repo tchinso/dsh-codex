@@ -113,7 +113,9 @@ In a DSH conversation, explicitly start a task with:
 $dsh-codex Improve the settings UI of this application.
 ```
 
-The plugin starts planning before the DSH model's next step. After receiving the plan, the existing DSH agent carries it out. It can call `codex_replan` for a consequential blocker, and `codex_finish` after verification. Ordinary requests do not start Codex. A planning failure stops the requested workflow instead of silently bypassing it.
+The DSH agent calls `codex_plan` before implementation, making the planning request visible in the tool-call history. It carries out the returned plan, can call `codex_replan` for a consequential blocker, and calls `codex_finish` after verification. Ordinary requests do not start Codex. A planning failure must stop the workflow.
+
+Calling the tool before implementation depends on the model following the skill instructions; the plugin does not enforce ordering by blocking other tools. If no tool call was recorded, do not assume planning completed.
 
 The initial planning hook includes a bounded, heuristic selection of the current session's earlier discussion. For requests depending on earlier decisions, include the essential details in the invoked message as well. Attachments must be described in text.
 

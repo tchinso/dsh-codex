@@ -99,7 +99,7 @@ export function mount(ctx, workflow) {
 
   disposers.push(ctx.tools.register(defineTool({
     name: 'codex_plan',
-    description: 'Retrieve the initial Codex plan for the active task.',
+    description: 'Create the initial Codex plan for the active task.',
     parameters: {
       request: { type: 'string', description: 'Original user request.' },
       context: { type: 'string', description: 'Relevant earlier decisions.' },
@@ -108,7 +108,18 @@ export function mount(ctx, workflow) {
     output: textOutput,
     async execute(args, exec) {
       const state = authorized(exec)
-      return workflow.plan({ ...args, request: state.request }, await runContext(exec.agent, exec.signal))
+      if (state.status === 'planning') throw new Error('Codex planning is already running.')
+      if (state.status === 'failed') throw new Error('Codex planning failed. Report the failure and stop this task.')
+      const newTask = state.status === 'pending'
+      if (newTask) state.status = 'planning'
+      try {
+        const result = await workflow.plan({ ...args, request: state.request, context: state.context || args.context }, await runContext(exec.agent, exec.signal, newTask))
+        if (newTask) state.status = 'planned'
+        return result
+      } catch (error) {
+        if (newTask) state.status = 'failed'
+        throw error
+      }
     },
   })))
 
@@ -126,7 +137,7 @@ export function mount(ctx, workflow) {
     },
     output: textOutput,
     async execute(args, exec) {
-      authorized(exec)
+      if (authorized(exec).status !== 'planned') throw new Error('Call codex_plan successfully before replanning.')
       return workflow.replan(args, await runContext(exec.agent, exec.signal))
     },
   })))
@@ -137,7 +148,7 @@ export function mount(ctx, workflow) {
     parameters: {},
     output: textOutput,
     async execute(args, exec) {
-      authorized(exec)
+      if (authorized(exec).status !== 'planned') throw new Error('Call codex_plan successfully before finishing.')
       const result = await workflow.finish(args, await runContext(exec.agent, exec.signal))
       active.delete(exec.agent)
       return result
@@ -149,17 +160,11 @@ export function mount(ctx, workflow) {
     if (decision.kind === 'reject') return decision
     const request = explicitRequest(messages)
     if (request === undefined) return decision
-    const context = await runContext(agent, signal, true)
-    active.delete(agent)
-    const result = await workflow.plan({ request, context: relevantContext(agent, request) }, context)
-    if (result?.status !== 'planned' || typeof result.plan !== 'string' || !result.plan.trim()) {
-      throw new Error('dsh-codex: planning returned no complete plan; task execution has stopped.')
-    }
-    context.signal.throwIfAborted()
-    active.set(agent, { request })
+    if (signal?.aborted) signal.throwIfAborted()
+    active.set(agent, { request, context: relevantContext(agent, request), status: 'pending' })
     const injection = createUserMessage({
       source: { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' },
-      content: [{ type: 'text', text: `${skillContent}\n\nThe initial Codex planning call has already completed before this step. Its complete plan follows; execute it in this session:\n\n${result.plan}` }],
+      content: [{ type: 'text', text: skillContent }],
     })
     return { ...decision, messages: [...decision.messages, injection] }
   }))

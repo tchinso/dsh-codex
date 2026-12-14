@@ -43,30 +43,34 @@ test('registers the native skill and tools; ordinary messages never call Codex',
   h.dispose()
 })
 
-test('explicit user invocation plans before entering the step and preserves the request', async () => {
+test('explicit invocation requires the visible tool call and preserves the request', async () => {
   const h = harness()
   const request = '$dsh-codex Improve the settings UI.\nPreserve existing behavior.'
   const decision = await h.step([h.user(request)])
-  assert.equal(h.calls.length, 1)
+  assert.equal(h.calls.length, 0)
+  const injected = decision.messages.at(-1)
+  assert.deepEqual(injected.source, { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' })
+  assert.match(injected.content[0].text, /Call codex_plan before/)
+  assert.doesNotMatch(injected.content[0].text, /already completed|Complete plan/)
+  await assert.rejects(h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal }), /codex_plan/)
+  await h.tools.get('codex_plan').execute({ request: 'paraphrase' }, { agent: h.agent, signal: h.signal })
   assert.equal(h.calls[0].args.request, request)
   assert.equal(h.calls[0].context.newTask, true)
   assert.equal(h.calls[0].context.sessionId, 'session-1')
   assert.match(h.calls[0].context.workspace, /한글/)
-  const injected = decision.messages.at(-1)
-  assert.deepEqual(injected.source, { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' })
-  assert.match(injected.content[0].text, /Complete plan/)
-  await h.tools.get('codex_plan').execute({ request: 'paraphrase' }, { agent: h.agent, signal: h.signal })
-  assert.equal(h.calls[1].args.request, request)
+  await h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal })
   assert.equal(h.calls[1].context.newTask, undefined)
   await h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal })
   await assert.rejects(h.tools.get('codex_replan').execute({ blocker: 'x', completedSteps: 'none', affectedFiles: [], errors: 'none', completedChecks: 'none', attemptedSolutions: 'none', unresolvedDecisions: 'x' }, { agent: h.agent, signal: h.signal }), /inactive/)
   h.dispose()
 })
 
-test('planning failure prevents entry and never activates tools', async () => {
+test('planning failure prevents further workflow calls', async () => {
   const h = harness({ fail: true })
-  await assert.rejects(h.step([h.user('$dsh-codex Build it')]), /planning failed/)
-  await assert.rejects(h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }), /inactive/)
+  await h.step([h.user('$dsh-codex Build it')])
+  await assert.rejects(h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }), /planning failed/)
+  await assert.rejects(h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }), /failed/)
+  await assert.rejects(h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal }), /codex_plan/)
   h.dispose()
 })
 
