@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import path from 'node:path';
 import { runCodex } from '../src/codex-client.mjs';
 
 const thread = '01900000-0000-7000-8000-000000000001';
@@ -44,6 +45,14 @@ test('uses JSON events, stdin, read-only sandbox, isolated config and exact resu
   assert.equal(args[args.indexOf('resume') + 1], thread);
   assert.equal(args[args.indexOf('--model') + 1], 'example-model');
   assert.ok(!args.includes('Exact task 한글'));
+});
+test('passes an absolute output schema to the Codex CLI', async () => {
+  const f = fakeSpawn();
+  const outputSchema = path.resolve('prompts', 'plan.schema.json');
+  await runCodex({ workspace, prompt: 'task', outputSchema, spawn: f.spawn });
+  const args = f.calls[1].args;
+  assert.equal(args[args.indexOf('--output-schema') + 1], outputSchema);
+  await assert.rejects(runCodex({ workspace, prompt: 'task', outputSchema: 'relative.json', spawn: f.spawn }), /output schema path/);
 });
 test('passes supported reasoning efforts to Codex unchanged', async () => {
   for (const reasoningEffort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']) {

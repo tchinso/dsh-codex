@@ -98,11 +98,11 @@ async function checkConfig({ command, workspace, signal, spawn }) {
       }
     });
     child.stdin.on('error', () => {});
-    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.3' }, capabilities: {} } }) + '\n');
+    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.4' }, capabilities: {} } }) + '\n');
   });
 }
 
-async function execute({ command, workspace, prompt, sessionId, model, reasoningEffort, signal, spawn }) {
+async function execute({ command, workspace, prompt, sessionId, model, reasoningEffort, outputSchema, signal, spawn }) {
   return new Promise((resolve, reject) => {
     let child, done = false, pending = '', stderr = '', thread, message, completed = false, failed = false;
     const finish = (error, value) => { if (done) return; done = true; signal.removeEventListener('abort', abort); if (error) stop(child); error ? reject(error) : resolve(value); };
@@ -111,6 +111,7 @@ async function execute({ command, workspace, prompt, sessionId, model, reasoning
     signal.addEventListener('abort', abort, { once: true });
     const args = ['exec', '--json', '--ignore-user-config', '--sandbox', 'read-only', '--cd', workspace, '--skip-git-repo-check', ...flags, '-c', 'approval_policy="never"', '-c', `model_reasoning_effort="${reasoningEffort}"`];
     if (model) args.push('--model', model);
+    if (outputSchema) args.push('--output-schema', outputSchema);
     if (sessionId) args.push('resume', sessionId, '-'); else args.push('-');
     try { child = start(command, args, workspace, spawn); } catch { return finish(new Error('Codex executable could not be started.')); }
     child.on('error', () => finish(new Error('Codex executable could not be started.')));
@@ -141,12 +142,13 @@ async function execute({ command, workspace, prompt, sessionId, model, reasoning
 
 /** Invoke only the official local CLI. The optional spawn argument is for tests. */
 let cachedLauncher;
-export async function runCodex({ workspace, prompt, sessionId, model, reasoningEffort = 'high', timeoutMs = 600000, signal, spawn = nodeSpawn, command, install = ensureCodex }) {
+export async function runCodex({ workspace, prompt, sessionId, model, reasoningEffort = 'high', outputSchema, timeoutMs = 600000, signal, spawn = nodeSpawn, command, install = ensureCodex }) {
   if (!path.isAbsolute(workspace) || typeof prompt !== 'string' || !prompt.trim()) throw new Error('A workspace and nonempty prompt are required.');
   if (sessionId && !uuid.test(sessionId)) throw new Error('Invalid Codex session identity.');
   if (!efforts.has(reasoningEffort)) throw new Error('Unsupported Codex reasoning effort.');
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new Error('Invalid Codex timeout.');
   if (model !== undefined && (typeof model !== 'string' || !model.trim() || model.startsWith('-'))) throw new Error('Invalid Codex model.');
+  if (outputSchema !== undefined && (typeof outputSchema !== 'string' || !path.isAbsolute(outputSchema))) throw new Error('Invalid Codex output schema path.');
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
@@ -165,6 +167,6 @@ export async function runCodex({ workspace, prompt, sessionId, model, reasoningE
       defaults = await checkConfig({ command: launcher, workspace, signal: controller.signal, spawn });
       cachedLauncher = launcher;
     }
-    return await execute({ command: launcher, workspace, prompt, sessionId, model: model || defaults.model, reasoningEffort, signal: controller.signal, spawn });
+    return await execute({ command: launcher, workspace, prompt, sessionId, model: model || defaults.model, reasoningEffort, outputSchema, signal: controller.signal, spawn });
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }

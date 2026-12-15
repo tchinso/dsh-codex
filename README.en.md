@@ -94,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.3.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.4.tgz).Path)" --config.auto-install-peers=true
 ```
 
 Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
@@ -104,7 +104,7 @@ To update the local package, rebuild and pack it, then reinstall it:
 ```powershell
 npm run build
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.3.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.4.tgz).Path)" --config.auto-install-peers=true
 ```
 
 The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.
@@ -124,6 +124,8 @@ $dsh-codex Improve the settings UI of this application.
 ```
 
 The DSH agent calls `codex_plan` before implementation, making the planning request visible in the tool-call history. It carries out the returned plan, can call `codex_replan` for a consequential blocker, and calls `codex_finish` after verification. Ordinary requests do not start Codex. A planning failure must stop the workflow.
+
+The planner must report inspecting relevant files. A reported investigation failure or an empty inspected-file list is returned as an error rather than a successful plan. This check relies on the model's report; it does not independently prove that files were read.
 
 When an unexpected situation requires a consequential decision outside the plan, DSH should call `codex_replan` before proceeding. Repeated failures of the same tool produce one reminder to consider replanning, but do not automatically call Codex; DSH still handles routine errors. Calling either tool at the right time depends on the model following the instructions; the plugin does not enforce ordering by blocking other tools. If no tool call was recorded, do not assume the corresponding Codex call completed.
 

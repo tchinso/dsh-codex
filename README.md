@@ -94,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.3.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.4.tgz).Path)" --config.auto-install-peers=true
 ```
 
 로컬 패키지를 업데이트할 때도 다시 빌드하고 패키징한 후 마지막 설치 명령을 실행하세요.
@@ -114,6 +114,8 @@ $dsh-codex 이 애플리케이션의 설정 화면을 개선해 줘.
 ```
 
 DSH 에이전트가 구현 전에 `codex_plan` 도구를 호출해 계획을 받습니다. 이 호출은 DSH 도구 호출 기록에 나타납니다. DSH는 계획을 현재 작업 공간에서 수행하고, 중요한 장애가 생기면 `codex_replan`을 호출합니다. 일반 대화에서는 Codex가 실행되지 않습니다. 계획 생성이 실패하면 작업을 중단하고 오류를 알립니다.
+
+계획자는 관련 파일을 조사했다고 보고해야 합니다. 파일 조사에 실패했다고 보고하거나 조사 파일 목록을 비워 반환하면 계획을 성공으로 처리하지 않고 원인을 알립니다. 조사 여부는 모델의 응답에 의존하며 독립적인 파일 접근 증명은 아닙니다.
 
 예상과 다른 상황에서 계획에 없는 중요한 결정을 내려야 하면 DSH는 계속 진행하기 전에 `codex_replan`을 호출해야 합니다. 같은 도구가 연속으로 실패하면 플러그인이 재계획 필요성을 검토하도록 한 번 알려 주지만 Codex를 자동 호출하지는 않습니다. 일반적인 오류는 DSH가 직접 해결합니다. 계획이나 재계획 도구를 호출하는 시점은 모델이 지시를 따르는 데 의존하며, 플러그인이 다른 도구를 강제로 차단하지는 않습니다. 도구 호출이 기록되지 않았다면 해당 Codex 호출이 완료된 것으로 간주하지 마세요.
 

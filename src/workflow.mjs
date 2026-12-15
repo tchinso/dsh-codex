@@ -4,8 +4,17 @@ import { collectWorkspace } from './context-collector.mjs';
 import { runCodex } from './codex-client.mjs';
 
 const defaultPlan = fileURLToPath(new URL('../prompts/plan.md', import.meta.url));
+const planSchema = fileURLToPath(new URL('../prompts/plan.schema.json', import.meta.url));
 const defaultReplan = fileURLToPath(new URL('../prompts/replan.md', import.meta.url));
 const json = value => JSON.stringify(value ?? '', null, 2);
+function parsePlan(text) {
+  let result;
+  try { result = JSON.parse(text); } catch { throw new Error('Codex returned an invalid structured plan.'); }
+  if (!result || typeof result !== 'object' || Array.isArray(result) || !['ready', 'blocked'].includes(result.status) || typeof result.plan !== 'string' || typeof result.reason !== 'string' || !Array.isArray(result.inspected_files) || !result.inspected_files.every(file => typeof file === 'string' && file.trim())) throw new Error('Codex returned an invalid structured plan.');
+  if (result.status === 'blocked') throw new Error(`Codex could not investigate the workspace: ${result.reason.trim() || 'No reason provided.'}`);
+  if (!result.plan.trim() || result.inspected_files.length === 0) throw new Error('Codex did not confirm inspecting workspace files; no plan was accepted.');
+  return result.plan;
+}
 const words = text => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
 const similar = (left, right) => {
   if (!left.size || !right.size) return false;
@@ -57,12 +66,13 @@ export function createWorkflow(config = {}, dependencies = {}) {
         const [instructions, baseline] = await Promise.all([
           readFile(config.planPromptPath || defaultPlan, 'utf8'), collect(workspace),
         ]);
-        const prompt = `${instructions}\n\nWorkspace: ${workspace}\n\nOriginal user request (verbatim):\n${args.request}\n\nRelevant conversation context:\n${json(args.context)}\n\nAdditional task constraints:\n${json(args.constraints)}\n\nInitial workspace state:\n${baseline.text}\n\nInvestigate the workspace directly. Do not modify files or invoke DSH. Return the complete implementation plan to the current DSH agent.`;
-        const result = await run(options(workspace, prompt, undefined, config.planningEffort, signal));
+        const prompt = `${instructions}\n\nWorkspace: ${workspace}\n\nOriginal user request (verbatim):\n${args.request}\n\nRelevant conversation context:\n${json(args.context)}\n\nAdditional task constraints:\n${json(args.constraints)}\n\nInitial workspace state:\n${baseline.text}\n\nInvestigate the workspace directly. Read the relevant existing source files before making project-specific claims. Do not modify files or invoke DSH. Return JSON matching the output schema: status ready only if relevant workspace files were actually read, with their paths in inspected_files and the implementation plan in plan. If the workspace cannot be inspected or facts cannot be verified, return status blocked, the concrete reason in reason, an empty plan and any files actually inspected. Never invent file inspection.`;
+        const result = await run({ ...options(workspace, prompt, undefined, config.planningEffort, signal), outputSchema: planSchema });
         if (!result?.sessionId || !result.text?.trim()) throw new Error('Codex returned an incomplete plan or no session ID.');
+        const plan = parsePlan(result.text);
         states.set(key, { workspace, request: args.request, context: args.context, constraints: args.constraints,
-          sessionId: result.sessionId, plan: result.text, baseline: baseline.text, replans: 0, blockers: [] });
-        return { status: 'planned', plan: result.text };
+          sessionId: result.sessionId, plan, baseline: baseline.text, replans: 0, blockers: [] });
+        return { status: 'planned', plan };
       });
     },
     async replan(args, context) {

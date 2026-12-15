@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "status": { "type": "string", "enum": ["ready", "blocked"] },
+    "plan": { "type": "string" },
+    "reason": { "type": "string" },
+    "inspected_files": { "type": "array", "items": { "type": "string" } }
+  },
+  "required": ["status", "plan", "reason", "inspected_files"]
+}
