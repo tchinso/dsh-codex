@@ -48,6 +48,44 @@ function classify(message) {
   return 'Codex failed. Check the Codex installation and run it independently to diagnose the problem.';
 }
 
+// The elevated sandbox starts its worker with CreateProcessWithLogonW. A
+// disabled and stopped Secondary Logon service makes that fail with 1058,
+// although the app-server sandbox readiness check can still report ready.
+// Treat inaccessible or unfamiliar query results as unknown, not as failure.
+async function serviceQuery(file, args, signal, spawn) {
+  return new Promise(resolve => {
+    let child, output = '', done = false;
+    const finish = value => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+      if (child && value === null) { try { child.kill(); } catch {} }
+      resolve(value);
+    };
+    const abort = () => finish(null);
+    const timer = setTimeout(() => finish(null), 3000);
+    if (signal.aborted) return finish(null);
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      child = spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', file), args,
+        { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      child.stdout.on('data', chunk => { output = (output + chunk.toString()).slice(-4096); });
+      child.on('error', () => finish(null));
+      child.on('close', code => finish(code === 0 ? output : null));
+    } catch { finish(null); }
+  });
+}
+
+async function checkSecondaryLogon(signal, spawn) {
+  const config = await serviceQuery('reg.exe', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\seclogon', '/v', 'Start'], signal, spawn);
+  if (!config || !/\bREG_DWORD\s+0x0*4\b/i.test(config)) return;
+  const status = await serviceQuery('sc.exe', ['query', 'seclogon'], signal, spawn);
+  if (status && /\bSTATE\s*:\s*1\s+STOPPED\b/i.test(status)) {
+    throw new Error('Windows Secondary Logon (seclogon) is disabled and stopped; the elevated Codex sandbox cannot start commands. In administrator PowerShell, run Set-Service -Name seclogon -StartupType Manual and Start-Service -Name seclogon, then retry.');
+  }
+}
+
 // config/read loads the effective project and managed config. Never log its
 // result: it may include unrelated connection details or credentials.
 async function checkConfig({ command, workspace, signal, spawn }) {
@@ -97,13 +135,13 @@ async function checkConfig({ command, workspace, signal, spawn }) {
           if (process.platform === 'win32') child.stdin.write(JSON.stringify({ id: 3, method: 'windowsSandbox/readiness', params: {} }) + '\n');
           else finish(null, defaults);
         } else if (msg.id === 3) {
-          if (msg.error || msg.result?.status !== 'ready') return finish(new Error('Codex Windows sandbox is not ready. Complete or repair the Codex sandbox setup before using this bridge.'));
+          defaults.windowsReady = !msg.error && msg.result?.status === 'ready';
           finish(null, defaults);
         }
       }
     });
     child.stdin.on('error', () => {});
-    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.5' }, capabilities: {} } }) + '\n');
+    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.6' }, capabilities: {} } }) + '\n');
   });
 }
 
@@ -173,6 +211,9 @@ export async function runCodex({ workspace, prompt, sessionId, model, reasoningE
       defaults = await checkConfig({ command: launcher, workspace, signal: controller.signal, spawn });
       cachedLauncher = launcher;
     }
+    if (process.platform === 'win32' && defaults.windowsSandbox === 'elevated') await checkSecondaryLogon(controller.signal, spawn);
+    if (controller.signal.aborted) throw new Error('Codex operation cancelled or timed out.');
+    if (process.platform === 'win32' && !defaults.windowsReady) throw new Error('Codex Windows sandbox is not ready. Complete or repair the Codex sandbox setup before using this bridge.');
     return await execute({ command: launcher, workspace, prompt, sessionId, model: model || defaults.model, reasoningEffort, outputSchema, windowsSandbox: defaults.windowsSandbox, signal: controller.signal, spawn });
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }

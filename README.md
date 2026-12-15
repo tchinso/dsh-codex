@@ -94,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.5.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.6.tgz).Path)" --config.auto-install-peers=true
 ```
 
 로컬 패키지를 업데이트할 때도 다시 빌드하고 패키징한 후 마지막 설치 명령을 실행하세요.
@@ -140,6 +140,7 @@ Git 변경 내용은 되돌리거나 임시 보관하지 않습니다. 플러그
 - **Codex를 찾을 수 없거나 인증에 실패한 경우:** 설치 오류 메시지와 npm 또는 pnpm 사용 가능 여부를 확인하고 위의 로그인 명령을 실행하세요.
 - **CLI 설치가 계속 대기하는 경우:** 설치 프로세스가 비정상 종료되면 `%LOCALAPPDATA%\dsh-codex\codex-cli\.dsh-codex-install.lock`이 남을 수 있습니다. 다른 설치가 실행 중이지 않은지 확인한 후에만 해당 잠금 파일을 삭제하고 다시 시도하세요.
 - **샌드박스가 준비되지 않은 경우:** Codex의 Windows 샌드박스 설정을 완료하거나 복구한 뒤 다시 시도하세요.
+- **Secondary Logon이 비활성화된 경우:** Windows의 관리자 PowerShell에서 `Set-Service -Name seclogon -StartupType Manual`과 `Start-Service -Name seclogon`을 실행한 뒤 다시 시도하세요. 이는 Windows 전체의 서비스 설정을 변경합니다. 조직에서 관리하는 PC라면 관리자에게 문의하세요. 서비스가 정상이어도 다른 샌드박스 오류가 있을 수 있습니다.
 - **설정을 안전하게 격리할 수 없는 경우:** Codex CLI 호환성과 프로젝트 및 관리 설정의 MCP 서버와 모델 공급자를 확인하세요.
 - **모델이나 추론 노력이 거부된 경우:** 설치된 Codex CLI와 모델이 지원하는 값을 선택하세요.
 - **플러그인을 찾을 수 없는 경우:** 설치한 DSH 프로필과 서비스 구성을 확인하고 해당 프로필을 다시 시작하세요.

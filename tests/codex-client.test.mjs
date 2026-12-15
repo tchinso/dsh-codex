@@ -7,12 +7,20 @@ import { runCodex } from '../src/codex-client.mjs';
 
 const thread = '01900000-0000-7000-8000-000000000001';
 const workspace = process.cwd();
-function fakeSpawn({ servers = {}, mode = 'ok', slow = false, nonUser = false, readiness = 'ready', windowsSandbox = 'elevated' } = {}) {
+function fakeSpawn({ servers = {}, mode = 'ok', slow = false, nonUser = false, readiness = 'ready', windowsSandbox = 'elevated', service = 'enabled' } = {}) {
   const calls = [];
   const spawn = (_command, args, options) => {
-    calls.push({ args, options });
     const p = new EventEmitter();
     p.stdin = new PassThrough(); p.stdout = new PassThrough(); p.stderr = new PassThrough();
+    if (/[\\/](reg|sc)\.exe$/i.test(_command)) {
+      queueMicrotask(() => {
+        if (service === 'unknown') return p.emit('close', 1);
+        p.stdout.write(/reg\.exe$/i.test(_command) ? `Start    REG_DWORD    ${service === 'enabled' ? '0x3' : '0x4'}` : `STATE : ${service === 'running' ? '4 RUNNING' : '1 STOPPED'}`);
+        p.emit('close', 0);
+      });
+      return p;
+    }
+    calls.push({ args, options });
     let input = '';
     p.stdin.on('data', chunk => { input += chunk; });
     const send = obj => p.stdout.write(JSON.stringify(obj) + '\n');
@@ -76,6 +84,23 @@ test('fails before planning when the Windows sandbox is not ready', { skip: proc
   const f = fakeSpawn({ readiness: 'updateRequired' });
   await assert.rejects(runCodex({ workspace, prompt: 'task', spawn: f.spawn }), /sandbox is not ready/);
   assert.equal(f.calls.length, 1);
+});
+test('detects a disabled and stopped Secondary Logon service before running Codex', { skip: process.platform !== 'win32' }, async () => {
+  for (const readiness of ['ready', 'updateRequired']) {
+    const f = fakeSpawn({ service: 'disabled', readiness });
+    await assert.rejects(runCodex({ workspace, prompt: 'task', spawn: f.spawn }), /Secondary Logon.*Set-Service/);
+    assert.equal(f.calls.length, 1);
+  }
+});
+test('does not block on a running service or an unknown service state', { skip: process.platform !== 'win32' }, async () => {
+  for (const service of ['running', 'unknown']) {
+    const f = fakeSpawn({ service });
+    assert.equal((await runCodex({ workspace, prompt: 'task', spawn: f.spawn })).text, 'Complete plan');
+  }
+});
+test('does not require Secondary Logon for an unelevated sandbox', { skip: process.platform !== 'win32' }, async () => {
+  const f = fakeSpawn({ service: 'disabled', windowsSandbox: 'unelevated' });
+  assert.equal((await runCodex({ workspace, prompt: 'task', spawn: f.spawn })).text, 'Complete plan');
 });
 test('preserves the selected Windows sandbox mode', { skip: process.platform !== 'win32' }, async () => {
   for (const windowsSandbox of ['elevated', 'unelevated']) {
