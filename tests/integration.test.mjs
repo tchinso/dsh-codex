@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mount, explicitRequest, relevantContext, Config } from '../src/index.mjs'
 
 test('accepts Codex reasoning effort settings for both planning stages', () => {
+  assert.equal(Config({}).timeoutSeconds, 570)
   for (const effort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']) {
     const config = Config({ planningEffort: effort, replanningEffort: effort })
     assert.equal(config.planningEffort, effort)
@@ -11,7 +12,7 @@ test('accepts Codex reasoning effort settings for both planning stages', () => {
   assert.throws(() => Config({ planningEffort: 'invalid' }))
 })
 
-function harness({ fail = false, failReplan = false } = {}) {
+function harness({ fail = false, failReplan = false, interruptPlan = false, interruptReplan = false } = {}) {
   const calls = []
   const tools = new Map()
   const listeners = new Map()
@@ -19,10 +20,22 @@ function harness({ fail = false, failReplan = false } = {}) {
   const workflow = {
     async plan(args, context) {
       calls.push({ operation: 'plan', args, context })
+      if (interruptPlan) {
+        interruptPlan = false
+        await new Promise((resolve, reject) => context.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }))
+      }
       if (fail) throw new Error(typeof fail === 'string' ? fail : 'planning failed')
       return { status: 'planned', plan: 'Complete plan' }
     },
-    async replan(args, context) { calls.push({ operation: 'replan', args, context }); if (failReplan) throw new Error('replan failed'); return { status: 'replanned', instructions: 'Continue' } },
+    async replan(args, context) {
+      calls.push({ operation: 'replan', args, context })
+      if (interruptReplan) {
+        interruptReplan = false
+        await new Promise((resolve, reject) => context.signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true }))
+      }
+      if (failReplan) throw new Error('replan failed')
+      return { status: 'replanned', instructions: 'Continue' }
+    },
     async finish(args, context) { calls.push({ operation: 'finish', args, context }); return { status: 'finished' } },
     dispose() { calls.push({ operation: 'dispose' }) },
   }
@@ -69,6 +82,7 @@ for (const gesture of ['$dsh-codex', '/dsh-codex']) test(`${gesture} requires th
     assert.equal(decision.messages.length, 1)
     assert.match(h.ctx.skills.skill.content, /Call codex_plan before/)
   }
+  assert.match(h.ctx.skills.skill.content, /timeoutMs/)
   await assert.rejects(h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal }), /codex_plan/)
   const planned = await h.tools.get('codex_plan').execute({ request: 'paraphrase' }, { agent: h.agent, signal: h.signal })
   assert.equal(planned.plan, 'Complete plan')
@@ -128,6 +142,35 @@ test('planning failure prevents further workflow calls', async () => {
   await assert.rejects(h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }), /planning failed/)
   await assert.rejects(h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }), /failed/)
   await assert.rejects(h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal }), /codex_plan/)
+  h.dispose()
+})
+
+test('an interrupted planning call can be retried with the original request', async () => {
+  const h = harness({ interruptPlan: true })
+  await h.step([h.user('/dsh-codex Build it')])
+  const controller = new AbortController()
+  const pending = h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: controller.signal })
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort()
+  await assert.rejects(pending, /cancelled/)
+  const result = await h.tools.get('codex_plan').execute({ request: 'ignored' }, { agent: h.agent, signal: h.signal })
+  assert.equal(result.plan, 'Complete plan')
+  assert.equal(h.calls[1].args.request, '/dsh-codex Build it')
+  assert.equal(h.calls[1].context.newTask, true)
+  h.dispose()
+})
+
+test('an interrupted replanning call can be retried', async () => {
+  const h = harness({ interruptReplan: true })
+  await h.step([h.user('/dsh-codex Build it')])
+  await h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal })
+  const controller = new AbortController()
+  const args = { blocker: 'API missing', unresolvedDecisions: 'Choose an API' }
+  const pending = h.tools.get('codex_replan').execute(args, { agent: h.agent, signal: controller.signal })
+  await new Promise(resolve => setImmediate(resolve))
+  controller.abort()
+  await assert.rejects(pending, /cancelled/)
+  assert.equal((await h.tools.get('codex_replan').execute(args, { agent: h.agent, signal: h.signal })).instructions, 'Continue')
   h.dispose()
 })
 

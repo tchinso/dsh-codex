@@ -98,7 +98,7 @@ async function checkConfig({ command, workspace, signal, spawn }) {
       }
     });
     child.stdin.on('error', () => {});
-    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.2' }, capabilities: {} } }) + '\n');
+    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.3' }, capabilities: {} } }) + '\n');
   });
 }
 

@@ -61,13 +61,15 @@ For the Desktop profile, add or edit `config` in the existing `dsh-codex` entry 
     planningEffort: high
     replanningEffort: high
     maxReplans: 5
-    timeoutSeconds: 600
+    timeoutSeconds: 570
     resume: true
 ```
 
 The plugin's `model` setting takes precedence over the Codex default. Choose a model available in your Codex installation and restart DSH after making changes.
 
 `planningEffort` and `replanningEffort` accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, and `persistent`; the default is `high`. Values are passed directly to Codex and support depends on the installed Codex CLI version and selected model. `timeoutSeconds` also applies to `persistent`.
+
+When invoking Codex tools through `run_code`, set the outer `timeoutMs` too. Set it longer than `timeoutSeconds` where the runtime permits (600000 ms with the defaults). A lower runtime maximum takes precedence. If the outer call times out, the interrupted operation can be retried with a longer limit.
 
 ## Update and uninstall
 
@@ -92,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.2.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.3.tgz).Path)" --config.auto-install-peers=true
 ```
 
 Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
@@ -102,7 +104,7 @@ To update the local package, rebuild and pack it, then reinstall it:
 ```powershell
 npm run build
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.2.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.3.tgz).Path)" --config.auto-install-peers=true
 ```
 
 The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.

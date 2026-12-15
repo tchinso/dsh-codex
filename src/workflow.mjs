@@ -38,7 +38,7 @@ export function createWorkflow(config = {}, dependencies = {}) {
 
   function options(workspace, prompt, sessionId, effort, signal) {
     return { workspace, prompt, sessionId, model: config.model || undefined,
-      reasoningEffort: effort || 'high', timeoutMs: (config.timeoutSeconds ?? 600) * 1000, signal };
+      reasoningEffort: effort || 'high', timeoutMs: (config.timeoutSeconds ?? 570) * 1000, signal };
   }
 
   return {
@@ -85,9 +85,19 @@ export function createWorkflow(config = {}, dependencies = {}) {
         state.blockers.push({ text: normalized, terms, fingerprint: current.fingerprint });
         state.replans++;
         const prompt = `${instructions}\n\nOriginal task:\n${state.request}\n\nRelevant context and constraints:\n${json({ context: state.context, constraints: state.constraints })}\n\nWorkspace: ${state.workspace}\n\nInitial workspace state:\n${state.baseline}\n\nCurrent workspace state:\n${current.text}\n\nBlocker report from DSH:\n${json(args)}\n\nReturn the decision, remaining implementation and verification steps, and explicitly say whether user input is required. Redispatch means returning instructions to this DSH agent; do not launch DSH or modify project files.`;
-        const result = await run(options(state.workspace, prompt, state.sessionId, config.replanningEffort, signal));
-        if (!result?.text?.trim() || result.sessionId !== state.sessionId) throw new Error('Codex did not resume the expected planning session or returned no instructions.');
-        return { status: 'replanned', instructions: result.text };
+        try {
+          const result = await run(options(state.workspace, prompt, state.sessionId, config.replanningEffort, signal));
+          if (!result?.text?.trim() || result.sessionId !== state.sessionId) throw new Error('Codex did not resume the expected planning session or returned no instructions.');
+          return { status: 'replanned', instructions: result.text };
+        } catch (error) {
+          // A cancelled tool call did not produce instructions for the agent.
+          // Allow the same blocker to be submitted again without spending a replan.
+          if (context.signal?.aborted) {
+            state.blockers.pop();
+            state.replans--;
+          }
+          throw error;
+        }
       });
     },
     async finish(_args, context) {

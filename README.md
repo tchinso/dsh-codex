@@ -61,13 +61,15 @@ Desktop 프로필에서는 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
     planningEffort: high
     replanningEffort: high
     maxReplans: 5
-    timeoutSeconds: 600
+    timeoutSeconds: 570
     resume: true
 ```
 
 플러그인의 `model` 설정이 Codex 기본 모델보다 우선합니다. 모델 이름은 설치된 Codex에서 사용할 수 있는 값으로 바꾸고, 변경 후 DSH를 다시 시작하세요.
 
 `planningEffort`와 `replanningEffort`는 `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent`를 지원하며 기본값은 `high`입니다. 설정값은 그대로 Codex에 전달되며 지원 여부는 설치된 Codex CLI 버전과 선택한 모델에 따라 다릅니다. `persistent`에도 `timeoutSeconds`가 적용됩니다.
+
+`run_code`에서 Codex 도구를 호출할 때는 바깥쪽 `timeoutMs`도 설정해야 합니다. 런타임이 허용하는 범위에서 `timeoutSeconds`보다 길게 지정하세요(기본 설정은 600000ms). 런타임 상한이 더 낮으면 그 상한이 먼저 적용됩니다. 외부 호출이 시간 초과로 중단된 경우에는 더 긴 제한으로 재시도할 수 있습니다.
 
 ## 업데이트와 삭제
 
@@ -92,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.2.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.3.tgz).Path)" --config.auto-install-peers=true
 ```
 
 로컬 패키지를 업데이트할 때도 다시 빌드하고 패키징한 후 마지막 설치 명령을 실행하세요.

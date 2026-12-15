@@ -7,6 +7,8 @@ Call codex_plan before performing implementation or independent investigation. F
 
 Await codex_plan on its own and inspect its result before starting other tool calls. Do the same for codex_replan, so another tool error cannot hide the Codex result.
 
+When calling either tool inside run_code, set run_code's timeoutMs on the first call instead of using its shorter default. Use a timeout longer than the configured Codex timeoutSeconds when the runtime permits it (at least 600000 ms for the default configuration), or use the runtime's maximum if it is lower. If run_code itself times out, retry the interrupted call once with a longer permitted timeout; do not retry a user-cancelled operation. Other planning or replanning failures still require stopping and reporting the error.
+
 Execute the returned implementation plan in the current working tree using existing DSH tools.
 
 Resolve routine implementation errors independently. Do not escalate minor syntax errors, mechanical corrections, or issues that can be resolved without deviating from the plan.

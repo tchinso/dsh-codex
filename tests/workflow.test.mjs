@@ -23,6 +23,7 @@ test('planning and replanning keep sessions isolated and preserve task details',
   const plan = await workflow.plan({ request: '$dsh-codex 정확한 요청', context: 'prior decision' }, { ...a, newTask: true });
   assert.equal(plan.plan, 'answer 1');
   assert.equal(calls[0].reasoningEffort, 'max');
+  assert.equal(calls[0].timeoutMs, 570000);
   assert.match(calls[0].prompt, /\$dsh-codex 정확한 요청/);
   assert.match(calls[0].prompt, /prior decision/);
   await workflow.plan({ request: 'other task' }, { ...b, newTask: true });
@@ -60,6 +61,52 @@ test('enforces limit, rejects concurrent calls, and cancels on dispose', async t
   await assert.rejects(pendingWorkflow.plan({ request: 'new' }, { ...context, newTask: true }), /already running/);
   pendingWorkflow.dispose();
   await assert.rejects(pending, /cancelled/);
+});
+
+test('cancelled replan can retry the same blocker without consuming its limit', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-replan-cancel-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let started;
+  const startedPromise = new Promise(resolve => { started = resolve; });
+  let replans = 0;
+  const workflow = createWorkflow({ maxReplans: 1 }, {
+    collectWorkspace: async () => ({ text: '', fingerprint: 'same' }),
+    runCodex: async ({ sessionId, signal }) => {
+      if (!sessionId) return { sessionId: 'thread', text: 'plan' };
+      if (++replans === 1) return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+        started();
+      });
+      return { sessionId, text: 'revised plan' };
+    },
+  });
+  const context = { workspace: dir, sessionId: 's' };
+  const report = { blocker: 'b', completedSteps: 'x', affectedFiles: [], completedChecks: 'x', attemptedSolutions: 'x', unresolvedDecisions: 'x' };
+  await workflow.plan({ request: 'task' }, { ...context, newTask: true });
+  const controller = new AbortController();
+  const pending = workflow.replan(report, { ...context, signal: controller.signal });
+  await startedPromise;
+  controller.abort();
+  await assert.rejects(pending, /cancelled/);
+  assert.equal((await workflow.replan(report, context)).instructions, 'revised plan');
+  assert.equal(replans, 2);
+});
+
+test('a failed replan still consumes its limit', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-replan-fail-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const workflow = createWorkflow({ maxReplans: 1 }, {
+    collectWorkspace: async () => ({ text: '', fingerprint: 'same' }),
+    runCodex: async ({ sessionId }) => {
+      if (!sessionId) return { sessionId: 'thread', text: 'plan' };
+      throw new Error('failed');
+    },
+  });
+  const context = { workspace: dir, sessionId: 's' };
+  const report = { blocker: 'b', completedSteps: 'x', affectedFiles: [], completedChecks: 'x', attemptedSolutions: 'x', unresolvedDecisions: 'x' };
+  await workflow.plan({ request: 'task' }, { ...context, newTask: true });
+  await assert.rejects(workflow.replan(report, context), /failed/);
+  await assert.rejects(workflow.replan(report, context), /limit/);
 });
 
 test('collects Git and non-Git state without forwarding sensitive file contents', async t => {

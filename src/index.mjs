@@ -14,7 +14,7 @@ export const Config = z.object({
   planningEffort: z.union(reasoningEfforts).default('high').description('Planning reasoning effort.'),
   replanningEffort: z.union(reasoningEfforts).default('high').description('Replanning reasoning effort.'),
   maxReplans: z.number().default(5).description('Maximum replans per task.'),
-  timeoutSeconds: z.number().default(600).description('Codex call timeout in seconds.'),
+  timeoutSeconds: z.number().default(570).description('Codex call timeout in seconds.'),
   resume: z.boolean().default(true).description('Resume the task planning session.'),
   planPromptPath: z.string().description('Optional planning prompt override path.'),
   replanPromptPath: z.string().description('Optional replanning prompt override path.'),
@@ -131,8 +131,12 @@ export function mount(ctx, workflow) {
         return { ...result, workflowGuidance: replanGuidance }
       } catch (error) {
         if (newTask) {
-          state.failure = failureMessage(error)
-          state.status = 'failed'
+          if (exec.signal?.aborted && !lifecycle.signal.aborted) {
+            state.status = 'pending'
+          } else {
+            state.failure = failureMessage(error)
+            state.status = 'failed'
+          }
         }
         throw error
       }
@@ -165,8 +169,12 @@ export function mount(ctx, workflow) {
         state.status = 'planned'
         return { ...result, workflowGuidance: replanGuidance }
       } catch (error) {
-        state.failure = failureMessage(error)
-        state.status = 'replan_failed'
+        if (exec.signal?.aborted && !lifecycle.signal.aborted) {
+          state.status = 'planned'
+        } else {
+          state.failure = failureMessage(error)
+          state.status = 'replan_failed'
+        }
         throw error
       }
     },
