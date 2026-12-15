@@ -31,7 +31,7 @@ DeepSeek Harness(DSH)에서 Codex CLI를 외부 계획자로 사용하는 플러
 node "$env:LOCALAPPDATA\dsh-codex\codex-cli\node_modules\@openai\codex\bin\codex.js" login
 ```
 
-Codex는 이 플러그인이 사용하는 CLI 옵션을 지원해야 합니다. 실행 시 사용자 수준 Codex 설정을 제외하므로 사용자 설정의 MCP 서버는 그대로 둘 수 있습니다. 프로젝트 설정 계층, 사용자 외 설정에 정의된 MCP 서버, 기본값이 아닌 모델 공급자가 발견되면 격리를 확인할 수 없어 실행을 중단합니다.
+Codex는 이 플러그인이 사용하는 CLI 옵션을 지원해야 합니다. 실행 시 사용자 수준 Codex 설정을 제외하므로 사용자 설정의 MCP 서버는 그대로 둘 수 있습니다. Windows에서는 선택된 `windows.sandbox` 설정을 확인해 실행에도 전달합니다. 프로젝트 설정 계층, 사용자 외 설정에 정의된 MCP 서버, 기본값이 아닌 모델 공급자가 발견되면 격리를 확인할 수 없어 실행을 중단합니다.
 
 ## 설치
 
@@ -94,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.4.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.5.tgz).Path)" --config.auto-install-peers=true
 ```
 
 로컬 패키지를 업데이트할 때도 다시 빌드하고 패키징한 후 마지막 설치 명령을 실행하세요.
@@ -123,7 +123,7 @@ DSH 에이전트가 구현 전에 `codex_plan` 도구를 호출해 계획을 받
 
 ## 설정
 
-DSH 플러그인 설정에서 Codex 모델, 계획 및 재계획 추론 노력, 최대 재계획 횟수, 호출 제한 시간, 세션 재개와 프롬프트 경로를 설정할 수 있습니다. 기본 추론 노력은 `high`, 재계획 횟수는 5회, 제한 시간은 600초입니다. 모델을 비워 두면 기존 Codex 기본 모델을 사용합니다. 재계획에는 세션 재개가 필요합니다.
+DSH 플러그인 설정에서 Codex 모델, 계획 및 재계획 추론 노력, 최대 재계획 횟수, 호출 제한 시간, 세션 재개와 프롬프트 경로를 설정할 수 있습니다. 기본 추론 노력은 `high`, 재계획 횟수는 5회, 제한 시간은 570초입니다. 모델을 비워 두면 기존 Codex 기본 모델을 사용합니다. 재계획에는 세션 재개가 필요합니다.
 
 [계획 프롬프트](prompts/plan.md)와 [재계획 프롬프트](prompts/replan.md)를 패키지 외부의 Markdown 파일로 복사하고 해당 경로를 설정하면 재빌드 없이 수정할 수 있으며 업데이트 후에도 유지됩니다.
 

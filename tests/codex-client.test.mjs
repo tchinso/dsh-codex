@@ -7,7 +7,7 @@ import { runCodex } from '../src/codex-client.mjs';
 
 const thread = '01900000-0000-7000-8000-000000000001';
 const workspace = process.cwd();
-function fakeSpawn({ servers = {}, mode = 'ok', slow = false, nonUser = false, readiness = 'ready' } = {}) {
+function fakeSpawn({ servers = {}, mode = 'ok', slow = false, nonUser = false, readiness = 'ready', windowsSandbox = 'elevated' } = {}) {
   const calls = [];
   const spawn = (_command, args, options) => {
     calls.push({ args, options });
@@ -19,7 +19,7 @@ function fakeSpawn({ servers = {}, mode = 'ok', slow = false, nonUser = false, r
     if (args.includes('app-server')) {
       p.stdin.on('data', () => {
         if (input.includes('"id":1') && !p.initialized) { p.initialized = true; queueMicrotask(() => send({ id: 1, result: {} })); }
-        if (input.includes('"id":2') && !p.checked) { p.checked = true; queueMicrotask(() => send({ id: 2, result: { config: { mcp_servers: servers, model_provider: 'openai', model: 'example-model', features: Object.fromEntries(['plugins', 'apps', 'hooks', 'browser_use', 'computer_use', 'multi_agent'].map(name => [name, false])) }, origins: Object.keys(servers).length ? { mcp_servers: { name: { type: nonUser ? 'system' : 'user' } } } : {}, layers: [{ name: { type: nonUser ? 'system' : 'user' }, config: { mcp_servers: servers } }] } })); }
+        if (input.includes('"id":2') && !p.checked) { p.checked = true; queueMicrotask(() => send({ id: 2, result: { config: { mcp_servers: servers, model_provider: 'openai', model: 'example-model', windows: { sandbox: windowsSandbox }, features: Object.fromEntries(['plugins', 'apps', 'hooks', 'browser_use', 'computer_use', 'multi_agent'].map(name => [name, false])) }, origins: Object.keys(servers).length ? { mcp_servers: { name: { type: nonUser ? 'system' : 'user' } } } : {}, layers: [{ name: { type: nonUser ? 'system' : 'user' }, config: { mcp_servers: servers } }] } })); }
         if (input.includes('"id":3') && !p.readyChecked) { p.readyChecked = true; queueMicrotask(() => send({ id: 3, result: { status: readiness } })); }
       });
     } else if (!slow) {
@@ -44,6 +44,7 @@ test('uses JSON events, stdin, read-only sandbox, isolated config and exact resu
   assert.equal(args[args.indexOf('--sandbox') + 1], 'read-only');
   assert.equal(args[args.indexOf('resume') + 1], thread);
   assert.equal(args[args.indexOf('--model') + 1], 'example-model');
+  if (process.platform === 'win32') assert.ok(args.includes('windows.sandbox="elevated"'));
   assert.ok(!args.includes('Exact task 한글'));
 });
 test('passes an absolute output schema to the Codex CLI', async () => {
@@ -75,6 +76,20 @@ test('fails before planning when the Windows sandbox is not ready', { skip: proc
   const f = fakeSpawn({ readiness: 'updateRequired' });
   await assert.rejects(runCodex({ workspace, prompt: 'task', spawn: f.spawn }), /sandbox is not ready/);
   assert.equal(f.calls.length, 1);
+});
+test('preserves the selected Windows sandbox mode', { skip: process.platform !== 'win32' }, async () => {
+  for (const windowsSandbox of ['elevated', 'unelevated']) {
+    const f = fakeSpawn({ windowsSandbox });
+    await runCodex({ workspace, prompt: 'task', spawn: f.spawn });
+    assert.ok(f.calls[1].args.includes(`windows.sandbox="${windowsSandbox}"`));
+  }
+});
+test('rejects missing or unsupported Windows sandbox selection without running Codex', { skip: process.platform !== 'win32' }, async () => {
+  for (const windowsSandbox of [null, 'invalid']) {
+    const f = fakeSpawn({ windowsSandbox });
+    await assert.rejects(runCodex({ workspace, prompt: 'task', spawn: f.spawn }), /supported Codex Windows sandbox/);
+    assert.equal(f.calls.length, 1);
+  }
 });
 test('auth errors remain actionable without leaking output', async () => {
   const f = fakeSpawn({ mode: 'auth' });

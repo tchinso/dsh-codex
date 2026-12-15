@@ -31,7 +31,7 @@ If you are not already signed in, run `codex login` when `codex` is on PATH. If 
 node "$env:LOCALAPPDATA\dsh-codex\codex-cli\node_modules\@openai\codex\bin\codex.js" login
 ```
 
-Codex must support the CLI options used by this bundle. The plugin fails closed when it cannot establish the required read-only configuration. The planner ignores the user-level Codex configuration for execution, allowing user-only MCP entries to remain in place. It refuses all project configuration layers and non-user MCP entries, including disabled ones, and a non-default model provider because their external capabilities cannot be constrained by the filesystem sandbox.
+Codex must support the CLI options used by this bundle. The plugin fails closed when it cannot establish the required read-only configuration. The planner ignores the user-level Codex configuration for execution, allowing user-only MCP entries to remain in place. On Windows it validates and preserves the selected `windows.sandbox` setting. It refuses all project configuration layers and non-user MCP entries, including disabled ones, and a non-default model provider because their external capabilities cannot be constrained by the filesystem sandbox.
 
 ## Install
 
@@ -94,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.4.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.5.tgz).Path)" --config.auto-install-peers=true
 ```
 
 Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
@@ -104,7 +104,7 @@ To update the local package, rebuild and pack it, then reinstall it:
 ```powershell
 npm run build
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.4.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.5.tgz).Path)" --config.auto-install-peers=true
 ```
 
 The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.
@@ -133,7 +133,7 @@ The initial planning hook includes a bounded, heuristic selection of the current
 
 ## Configuration
 
-DSH exposes the bundle's schema in its plugin settings. Options are the Codex model, independent planning and replanning reasoning efforts, replan limit (default 5), timeout in seconds (default 600), session resumption, and paths to prompt overrides. The default reasoning effort is `high`; an empty model uses the existing Codex default. Use values supported by your installed Codex version. Replanning needs session resumption enabled.
+DSH exposes the bundle's schema in its plugin settings. Options are the Codex model, independent planning and replanning reasoning efforts, replan limit (default 5), timeout in seconds (default 570), session resumption, and paths to prompt overrides. The default reasoning effort is `high`; an empty model uses the existing Codex default. Use values supported by your installed Codex version. Replanning needs session resumption enabled.
 
 The packaged [planning instructions](prompts/plan.md) and [replanning instructions](prompts/replan.md) can be customized without rebuilding by setting the respective prompt override paths to editable Markdown files outside the installed package. Overrides outside the package survive reinstalls.
 

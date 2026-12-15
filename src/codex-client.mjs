@@ -88,7 +88,12 @@ async function checkConfig({ command, workspace, signal, spawn }) {
           const origins = Object.entries(msg.result.origins || {}).filter(([key]) => key === 'mcp_servers' || key.startsWith('mcp_servers.'));
           if (unsafe || Object.keys(config.mcp_servers).some(name => !userServers.includes(name)) || (Object.keys(config.mcp_servers).length && (!origins.length || origins.some(([, origin]) => origin?.name?.type !== 'user')))) return finish(new Error('Codex has project or managed MCP configuration that cannot be safely isolated.'));
           if (config.model_provider && config.model_provider !== 'openai') return finish(new Error('The selected Codex provider cannot be safely preserved with isolated configuration.'));
-          defaults = { model: typeof config.model === 'string' ? config.model : undefined };
+          // The execution process ignores user config, so preserve the validated
+          // Windows sandbox selection explicitly. Readiness alone does not select
+          // a sandbox in that second process.
+          if (process.platform === 'win32' && !['elevated', 'unelevated'].includes(config.windows?.sandbox)) return finish(new Error('Configure a supported Codex Windows sandbox (elevated or unelevated) before using this bridge.'));
+          defaults = { model: typeof config.model === 'string' ? config.model : undefined,
+            windowsSandbox: process.platform === 'win32' ? config.windows.sandbox : undefined };
           if (process.platform === 'win32') child.stdin.write(JSON.stringify({ id: 3, method: 'windowsSandbox/readiness', params: {} }) + '\n');
           else finish(null, defaults);
         } else if (msg.id === 3) {
@@ -98,11 +103,11 @@ async function checkConfig({ command, workspace, signal, spawn }) {
       }
     });
     child.stdin.on('error', () => {});
-    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.4' }, capabilities: {} } }) + '\n');
+    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.5' }, capabilities: {} } }) + '\n');
   });
 }
 
-async function execute({ command, workspace, prompt, sessionId, model, reasoningEffort, outputSchema, signal, spawn }) {
+async function execute({ command, workspace, prompt, sessionId, model, reasoningEffort, outputSchema, windowsSandbox, signal, spawn }) {
   return new Promise((resolve, reject) => {
     let child, done = false, pending = '', stderr = '', thread, message, completed = false, failed = false;
     const finish = (error, value) => { if (done) return; done = true; signal.removeEventListener('abort', abort); if (error) stop(child); error ? reject(error) : resolve(value); };
@@ -110,6 +115,7 @@ async function execute({ command, workspace, prompt, sessionId, model, reasoning
     if (signal.aborted) return abort();
     signal.addEventListener('abort', abort, { once: true });
     const args = ['exec', '--json', '--ignore-user-config', '--sandbox', 'read-only', '--cd', workspace, '--skip-git-repo-check', ...flags, '-c', 'approval_policy="never"', '-c', `model_reasoning_effort="${reasoningEffort}"`];
+    if (windowsSandbox) args.push('-c', `windows.sandbox="${windowsSandbox}"`);
     if (model) args.push('--model', model);
     if (outputSchema) args.push('--output-schema', outputSchema);
     if (sessionId) args.push('resume', sessionId, '-'); else args.push('-');
@@ -167,6 +173,6 @@ export async function runCodex({ workspace, prompt, sessionId, model, reasoningE
       defaults = await checkConfig({ command: launcher, workspace, signal: controller.signal, spawn });
       cachedLauncher = launcher;
     }
-    return await execute({ command: launcher, workspace, prompt, sessionId, model: model || defaults.model, reasoningEffort, outputSchema, signal: controller.signal, spawn });
+    return await execute({ command: launcher, workspace, prompt, sessionId, model: model || defaults.model, reasoningEffort, outputSchema, windowsSandbox: defaults.windowsSandbox, signal: controller.signal, spawn });
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }
