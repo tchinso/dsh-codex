@@ -8,7 +8,8 @@ import { ensureCodex } from './codex-install.mjs';
 const disabled = ['plugins', 'apps', 'hooks', 'browser_use', 'computer_use', 'multi_agent'];
 const flags = disabled.flatMap(name => ['--disable', name]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const efforts = new Set(['minimal', 'low', 'medium', 'high', 'xhigh']);
+export const reasoningEfforts = Object.freeze(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']);
+const efforts = new Set(reasoningEfforts);
 
 function stop(child) {
   if (!child?.pid) return;
@@ -97,7 +98,7 @@ async function checkConfig({ command, workspace, signal, spawn }) {
       }
     });
     child.stdin.on('error', () => {});
-    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.0' }, capabilities: {} } }) + '\n');
+    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.5.1' }, capabilities: {} } }) + '\n');
   });
 }
 

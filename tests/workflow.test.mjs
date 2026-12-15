@@ -16,12 +16,13 @@ test('planning and replanning keep sessions isolated and preserve task details',
     return { sessionId: options.sessionId || `thread-${calls.length}`, text: `answer ${calls.length}` };
   };
   const collectWorkspace = async () => ({ text: 'current diff summary', fingerprint: 'unchanged' });
-  const workflow = createWorkflow({}, { runCodex, collectWorkspace });
+  const workflow = createWorkflow({ planningEffort: 'max', replanningEffort: 'max' }, { runCodex, collectWorkspace });
   const a = { workspace: dir, sessionId: 'session-a' };
   const b = { workspace: dir, sessionId: 'session-b' };
   await assert.rejects(workflow.plan({ request: 'ordinary' }, a), /No active/);
   const plan = await workflow.plan({ request: '$dsh-codex 정확한 요청', context: 'prior decision' }, { ...a, newTask: true });
   assert.equal(plan.plan, 'answer 1');
+  assert.equal(calls[0].reasoningEffort, 'max');
   assert.match(calls[0].prompt, /\$dsh-codex 정확한 요청/);
   assert.match(calls[0].prompt, /prior decision/);
   await workflow.plan({ request: 'other task' }, { ...b, newTask: true });
@@ -30,6 +31,7 @@ test('planning and replanning keep sessions isolated and preserve task details',
   const revised = await workflow.replan(report, a);
   assert.equal(revised.instructions, 'answer 3');
   assert.equal(calls[2].sessionId, 'thread-1');
+  assert.equal(calls[2].reasoningEffort, 'max');
   assert.match(calls[2].prompt, /current diff summary/);
   assert.match(calls[2].prompt, /test passed/);
   await assert.rejects(workflow.replan(report, a), /already been escalated/);

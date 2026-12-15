@@ -45,6 +45,14 @@ test('uses JSON events, stdin, read-only sandbox, isolated config and exact resu
   assert.equal(args[args.indexOf('--model') + 1], 'example-model');
   assert.ok(!args.includes('Exact task 한글'));
 });
+test('passes supported reasoning efforts to Codex unchanged', async () => {
+  for (const reasoningEffort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']) {
+    const f = fakeSpawn();
+    await runCodex({ workspace, prompt: 'task', reasoningEffort, spawn: f.spawn });
+    assert.ok(f.calls[1].args.includes(`model_reasoning_effort="${reasoningEffort}"`));
+  }
+  await assert.rejects(runCodex({ workspace, prompt: 'task', reasoningEffort: 'max"\ninjected=true' }), /Unsupported Codex reasoning effort/);
+});
 test('fails before planning if a non-user layer configures MCP', async () => {
   const f = fakeSpawn({ servers: { external: {} }, nonUser: true });
   await assert.rejects(runCodex({ workspace, prompt: 'task', spawn: f.spawn }), /MCP configuration/);

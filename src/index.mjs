@@ -4,14 +4,15 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import z from '@deepseek-ai/schemastery'
 import { createWorkflow } from './workflow.mjs'
+import { reasoningEfforts } from './codex-client.mjs'
 
 export const name = 'dsh-codex'
 export const inject = ['tools', 'skills', 'agents', 'workingDirectory']
 
 export const Config = z.object({
   model: z.string().description('Codex model; empty uses the Codex default.'),
-  planningEffort: z.union(['minimal', 'low', 'medium', 'high', 'xhigh']).default('high').description('Planning reasoning effort.'),
-  replanningEffort: z.union(['minimal', 'low', 'medium', 'high', 'xhigh']).default('high').description('Replanning reasoning effort.'),
+  planningEffort: z.union(reasoningEfforts).default('high').description('Planning reasoning effort.'),
+  replanningEffort: z.union(reasoningEfforts).default('high').description('Replanning reasoning effort.'),
   maxReplans: z.number().default(5).description('Maximum replans per task.'),
   timeoutSeconds: z.number().default(600).description('Codex call timeout in seconds.'),
   resume: z.boolean().default(true).description('Resume the task planning session.'),

@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mount, explicitRequest, relevantContext } from '../src/index.mjs'
+import { mount, explicitRequest, relevantContext, Config } from '../src/index.mjs'
+
+test('accepts Codex reasoning effort settings for both planning stages', () => {
+  for (const effort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']) {
+    const config = Config({ planningEffort: effort, replanningEffort: effort })
+    assert.equal(config.planningEffort, effort)
+    assert.equal(config.replanningEffort, effort)
+  }
+  assert.throws(() => Config({ planningEffort: 'invalid' }))
+})
 
 function harness({ fail = false, failReplan = false } = {}) {
   const calls = []
