@@ -46,7 +46,7 @@ export function createWorkflow(config = {}, dependencies = {}) {
       const key = await keyOf(context);
       if (!context.newTask) {
         const state = states.get(key);
-        if (!state) throw new Error('No active $dsh-codex task. Invoke $dsh-codex explicitly first.');
+        if (!state) throw new Error('No active dsh-codex task. Invoke /dsh-codex or $dsh-codex explicitly first.');
         if (state.request !== args.request) throw new Error('The request does not match the active task.');
         return { status: 'planned', plan: state.plan };
       }
@@ -69,7 +69,7 @@ export function createWorkflow(config = {}, dependencies = {}) {
       const key = await keyOf(context);
       return exclusive(key, context.signal, async signal => {
         const state = states.get(key);
-        if (!state) throw new Error('No active $dsh-codex task.');
+        if (!state) throw new Error('No active dsh-codex task.');
         if (!args.blocker?.trim() || !args.completedSteps || !args.affectedFiles || !args.completedChecks || !args.attemptedSolutions || !args.unresolvedDecisions) {
           throw new Error('Provide the blocker, completed steps, affected files, checks, attempted solutions, and unresolved decisions.');
         }
@@ -93,7 +93,7 @@ export function createWorkflow(config = {}, dependencies = {}) {
     async finish(_args, context) {
       const key = await keyOf(context);
       if (active.has(key)) throw new Error('Cannot finish while a Codex call is running.');
-      if (!states.delete(key)) throw new Error('No active $dsh-codex task.');
+      if (!states.delete(key)) throw new Error('No active dsh-codex task.');
       return { status: 'finished' };
     },
     dispose() { disposed = true; for (const controller of active.values()) controller.abort(); states.clear(); },

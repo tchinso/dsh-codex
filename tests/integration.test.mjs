@@ -26,7 +26,7 @@ function harness({ fail = false, failReplan = false } = {}) {
   const dispose = mount(ctx, workflow)
   const agent = { session: { header: { id: 'session-1' }, deriveMessages: () => [] } }
   const signal = new AbortController().signal
-  const step = async messages => listeners.get('agent/pre-step')({ agent, messages, signal }, async () => ({ kind: 'enter', messages }))
+  const step = async (messages, next = async () => ({ kind: 'enter', messages })) => listeners.get('agent/pre-step')({ agent, messages, signal }, next)
   const result = (name, outcome, owner = agent, parent) => listeners.get('tools/result')({ agent: owner, name, parent }, outcome)
   const user = text => ({ source: { kind: 'user' }, content: [{ type: 'text', text }] })
   return { ctx, calls, tools, removed, dispose, agent, signal, step, user, result }
@@ -44,15 +44,22 @@ test('registers the native skill and tools; ordinary messages never call Codex',
   h.dispose()
 })
 
-test('explicit invocation requires the visible tool call and preserves the request', async () => {
+for (const gesture of ['$dsh-codex', '/dsh-codex']) test(`${gesture} requires the visible tool call and preserves the request`, async () => {
   const h = harness()
-  const request = '$dsh-codex Improve the settings UI.\nPreserve existing behavior.'
+  const request = `${gesture} Improve the settings UI.\nPreserve existing behavior.`
+  // The DSH skill listener injects slash skills itself, before or after this
+  // plugin's listener depending on registration order.
   const decision = await h.step([h.user(request)])
   assert.equal(h.calls.length, 0)
-  const injected = decision.messages.at(-1)
-  assert.deepEqual(injected.source, { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' })
-  assert.match(injected.content[0].text, /Call codex_plan before/)
-  assert.doesNotMatch(injected.content[0].text, /already completed|Complete plan/)
+  if (gesture.startsWith('$')) {
+    const injected = decision.messages.at(-1)
+    assert.deepEqual(injected.source, { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' })
+    assert.match(injected.content[0].text, /Call codex_plan before/)
+    assert.doesNotMatch(injected.content[0].text, /already completed|Complete plan/)
+  } else {
+    assert.equal(decision.messages.length, 1)
+    assert.match(h.ctx.skills.skill.content, /Call codex_plan before/)
+  }
   await assert.rejects(h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal }), /codex_plan/)
   const planned = await h.tools.get('codex_plan').execute({ request: 'paraphrase' }, { agent: h.agent, signal: h.signal })
   assert.equal(planned.plan, 'Complete plan')
@@ -66,6 +73,44 @@ test('explicit invocation requires the visible tool call and preserves the reque
   await h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal })
   await assert.rejects(h.tools.get('codex_replan').execute({ blocker: 'x', completedSteps: 'none', affectedFiles: [], errors: 'none', completedChecks: 'none', attemptedSolutions: 'none', unresolvedDecisions: 'x' }, { agent: h.agent, signal: h.signal }), /inactive/)
   h.dispose()
+})
+
+test('slash activation follows DSH token boundaries and user text blocks', async () => {
+  const h = harness()
+  const request = 'Please use /dsh-codex\nBuild it.'
+  await h.step([h.user(request)])
+  await h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal })
+  await h.tools.get('codex_replan').execute({ blocker: 'API missing', unresolvedDecisions: 'Select an API' }, { agent: h.agent, signal: h.signal })
+  assert.equal(h.calls[0].args.request, request)
+  assert.equal(h.calls[1].operation, 'replan')
+  assert.equal(explicitRequest([h.user('/dsh-codex/file')]), undefined)
+  assert.equal(explicitRequest([h.user('/dsh-codex-extra task')]), undefined)
+  assert.equal(explicitRequest([h.user('prefix/dsh-codex task')]), undefined)
+  assert.throws(() => explicitRequest([h.user('/dsh-codex')]), /provide a task/)
+  assert.throws(() => explicitRequest([{ source: { kind: 'user' }, content: [{ type: 'text', text: '/dsh-codex task' }, { type: 'image' }] }]), /non-text/)
+  assert.equal(explicitRequest([{ source: { kind: 'plugin' }, content: [{ type: 'text', text: '/dsh-codex task' }] }]), undefined)
+  assert.equal(explicitRequest([{ source: { kind: 'user' }, content: [{ type: 'text', text: 'Task' }, { type: 'text', text: '/dsh-codex' }] }]), 'Task\n/dsh-codex')
+  h.dispose()
+})
+
+test('native slash injection and activation compose in either listener order', async () => {
+  for (const hostFirst of [true, false]) {
+    const h = harness()
+    const messages = [h.user('/dsh-codex Build it')]
+    const nativeInjection = { source: { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' }, content: [{ type: 'text', text: h.ctx.skills.skill.content }] }
+    const host = async next => {
+      const decision = await next()
+      return { ...decision, messages: [...decision.messages, nativeInjection] }
+    }
+    const decision = hostFirst
+      ? await host(() => h.step(messages))
+      : await h.step(messages, () => host(async () => ({ kind: 'enter', messages })))
+    assert.equal(decision.messages.filter(message => message.source?.kind === 'skill-invocation').length, 1)
+    await h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal })
+    await h.tools.get('codex_replan').execute({ blocker: 'API missing', unresolvedDecisions: 'Select an API' }, { agent: h.agent, signal: h.signal })
+    assert.deepEqual(h.calls.map(call => call.operation), ['plan', 'replan'])
+    h.dispose()
+  }
 })
 
 test('planning failure prevents further workflow calls', async () => {

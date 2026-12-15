@@ -28,19 +28,26 @@ const textOutput = {
   render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
 }
 
-// Only a user-authored message beginning with the exact gesture authorizes a task.
+// Match DSH's whitespace-bounded slash gesture in any text block. The legacy
+// dollar gesture remains limited to the beginning of the first text block.
+const slashGesture = /(^|\s)\/dsh-codex(?=\s|$)/
+const dollarGesture = /^\s*\$dsh-codex(?=\s|$)/
+
+// Only a user-authored message containing an explicit gesture authorizes a task.
 export function explicitRequest(messages) {
   const matched = []
   for (const message of messages) {
     if (message.source?.kind !== 'user') continue
     const blocks = message.content?.filter(block => block.type === 'text') ?? []
-    if (blocks.length === 0 || !/^\s*\$dsh-codex(?=\s|$)/.test(blocks[0].text)) continue
+    const hasSlash = blocks.some(block => slashGesture.test(block.text))
+    const hasDollar = blocks.length > 0 && dollarGesture.test(blocks[0].text)
+    if (!hasSlash && !hasDollar) continue
     if (message.content.some(block => block.type !== 'text')) {
       throw new Error('dsh-codex: include the task as text; non-text attachments cannot be forwarded to the planner.')
     }
     const request = blocks.map(block => block.text).join('\n')
-    if (!request.replace(/^\s*\$dsh-codex(?=\s|$)/, '').trim()) {
-      throw new Error('dsh-codex: provide a task after $dsh-codex.')
+    if (!request.replace(dollarGesture, '').replace(/(^|\s)\/dsh-codex(?=\s|$)/g, '$1').trim()) {
+      throw new Error('dsh-codex: provide a task with /dsh-codex or $dsh-codex.')
     }
     matched.push(request)
   }
@@ -86,13 +93,13 @@ export function mount(ctx, workflow) {
   }
   const authorized = exec => {
     const state = exec.agent && active.get(exec.agent)
-    if (!state) throw new Error('dsh-codex is inactive. Start a task with $dsh-codex.')
+    if (!state) throw new Error('dsh-codex is inactive. Start a task with /dsh-codex or $dsh-codex.')
     return state
   }
 
   disposers.push(ctx.skills.register({
     name: 'dsh-codex',
-    description: 'Use only when the user explicitly invokes $dsh-codex.',
+    description: 'Use only when the user explicitly invokes /dsh-codex or $dsh-codex.',
     source: 'runtime',
     invocation: { modelInvocable: false, userInvocable: true },
     resourceBase: { kind: 'directory', path: fileURLToPath(new URL('../skills/dsh-codex/', import.meta.url)) },
@@ -206,6 +213,9 @@ export function mount(ctx, workflow) {
     }
     if (signal?.aborted) signal.throwIfAborted()
     active.set(agent, { request, context: relevantContext(agent, request), status: 'pending' })
+    // DSH injects the registered skill for slash gestures itself. Only the
+    // legacy dollar gesture needs our own instructions injection.
+    if (messages.some(message => message.source?.kind === 'user' && message.content?.some(block => block.type === 'text' && slashGesture.test(block.text)))) return decision
     const injection = createUserMessage({
       source: { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' },
       content: [{ type: 'text', text: skillContent }],

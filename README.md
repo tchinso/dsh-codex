@@ -90,14 +90,20 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.3.1.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.0.tgz).Path)" --config.auto-install-peers=true
 ```
 
 로컬 패키지를 업데이트할 때도 다시 빌드하고 패키징한 후 마지막 설치 명령을 실행하세요.
 
 ## 사용법
 
-DSH 대화에서 요청 앞에 `$dsh-codex`를 붙입니다.
+DSH 대화에서 `/`를 입력하면 스킬 자동완성 목록에서 `dsh-codex`를 선택할 수 있습니다. 직접 입력해도 됩니다.
+
+```text
+/dsh-codex 이 애플리케이션의 설정 화면을 개선해 줘.
+```
+
+기존의 `$dsh-codex`도 같은 방식으로 사용할 수 있습니다.
 
 ```text
 $dsh-codex 이 애플리케이션의 설정 화면을 개선해 줘.
@@ -134,4 +140,4 @@ Git 변경 내용은 되돌리거나 임시 보관하지 않습니다. 플러그
 
 ## 호환성 제한
 
-DSH 0.2.2-rc.5의 기본 스킬 호출 문법은 `/name`입니다. 이 플러그인은 별도의 사전 단계 훅으로 `$dsh-codex`를 처리합니다. 계획과 재계획의 호출 시점은 설정된 DSH 모델이 지시를 따르는 데 달려 있습니다. DSH 0.3.0-rc.2에서는 격리된 프로필의 플러그인 등록을 확인했지만 실제 모델을 이용한 전체 작업 흐름은 검증하지 않았습니다. 최종 Codex 검토 기능은 구현하지 않았습니다.
+DSH 0.2.2-rc.5의 기본 스킬 호출 문법은 `/name`입니다. 이 플러그인은 `/dsh-codex`와 기존 `$dsh-codex` 호출을 지원합니다. 계획과 재계획의 호출 시점은 설정된 DSH 모델이 지시를 따르는 데 달려 있습니다. DSH 0.3.0-rc.2에서는 격리된 프로필의 플러그인 등록을 확인했지만 실제 모델을 이용한 전체 작업 흐름은 검증하지 않았습니다. 최종 Codex 검토 기능은 구현하지 않았습니다.

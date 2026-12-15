@@ -90,7 +90,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.3.1.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.0.tgz).Path)" --config.auto-install-peers=true
 ```
 
 Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
@@ -100,14 +100,20 @@ To update the local package, rebuild and pack it, then reinstall it:
 ```powershell
 npm run build
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.3.1.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.5.0.tgz).Path)" --config.auto-install-peers=true
 ```
 
 The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.
 
 ## Use
 
-In a DSH conversation, explicitly start a task with:
+In a DSH conversation, type `/` and select `dsh-codex` from the skill suggestions, or type it directly:
+
+```text
+/dsh-codex Improve the settings UI of this application.
+```
+
+The existing `$dsh-codex` invocation also works:
 
 ```text
 $dsh-codex Improve the settings UI of this application.
@@ -142,4 +148,4 @@ The plugin collects bounded working-tree metadata and paths, rather than file co
 
 ## Compatibility limitations
 
-DSH's built-in explicit skill gesture in 0.2.2-rc.5 is `/name`; this bundle implements the requested `$dsh-codex` gesture with its own pre-step hook. The timing of planning and replanning depends on the configured DSH model following the instructions. Plugin registration was checked in an isolated DSH 0.3.0-rc.2 profile, but the complete workflow with a real model has not been verified. Codex CLI support varies by version; unsupported safety options are errors rather than an unsafe fallback. Optional final Codex review is not implemented.
+DSH's built-in explicit skill gesture in 0.2.2-rc.5 is `/name`; this bundle supports both `/dsh-codex` and the existing `$dsh-codex` invocation. The timing of planning and replanning depends on the configured DSH model following the instructions. Plugin registration was checked in an isolated DSH 0.3.0-rc.2 profile, but the complete workflow with a real model has not been verified. Codex CLI support varies by version; unsupported safety options are errors rather than an unsafe fallback. Optional final Codex review is not implemented.
