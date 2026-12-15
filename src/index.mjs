@@ -24,6 +24,7 @@ const skillPath = new URL('../skills/dsh-codex/SKILL.md', import.meta.url)
 const skillContent = readFileSync(skillPath, 'utf8')
 const replanGuidance = 'While executing this plan, call codex_replan before choosing an unplanned consequential design change, a workaround for a missing planned API or incompatible dependency, or proceeding past a stop condition. Call when reasonable attempts repeatedly fail. Fix routine errors within the plan independently. If replanning fails, stop and report the failure.'
 const errorGuidance = 'The same tool has failed repeatedly. Check whether this is a routine error with an obvious fix within the plan. If reasonable attempts have failed or the next step requires an unplanned consequential decision, stop and call codex_replan; do not choose the design change yourself.'
+const failureMessage = error => error instanceof Error && error.message ? error.message : 'Unknown error.'
 const textOutput = {
   schema: { type: 'object', additionalProperties: true, properties: {} },
   render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
@@ -119,9 +120,9 @@ export function mount(ctx, workflow) {
     async execute(args, exec) {
       const state = authorized(exec)
       if (state.status === 'planning') throw new Error('Codex planning is already running.')
-      if (state.status === 'failed') throw new Error('Codex planning failed. Report the failure and stop this task.')
+      if (state.status === 'failed') throw new Error(`Codex planning failed: ${state.failure}. Report the failure and stop this task.`)
       if (state.status === 'replanning') throw new Error('Codex replanning is already running.')
-      if (state.status === 'replan_failed') throw new Error('Codex replanning failed. Report the failure and stop this task.')
+      if (state.status === 'replan_failed') throw new Error(`Codex replanning failed: ${state.failure}. Report the failure and stop this task.`)
       const newTask = state.status === 'pending'
       if (newTask) state.status = 'planning'
       try {
@@ -129,7 +130,10 @@ export function mount(ctx, workflow) {
         if (newTask) state.status = 'planned'
         return { ...result, workflowGuidance: replanGuidance }
       } catch (error) {
-        if (newTask) state.status = 'failed'
+        if (newTask) {
+          state.failure = failureMessage(error)
+          state.status = 'failed'
+        }
         throw error
       }
     },
@@ -150,6 +154,7 @@ export function mount(ctx, workflow) {
     output: textOutput,
     async execute(args, exec) {
       const state = authorized(exec)
+      if (state.status === 'replan_failed') throw new Error(`Codex replanning failed: ${state.failure}. Report the failure and stop this task.`)
       if (state.status !== 'planned') throw new Error('Call codex_plan successfully before replanning; stop if replanning has failed.')
       state.status = 'replanning'
       state.toolFailures = undefined
@@ -160,6 +165,7 @@ export function mount(ctx, workflow) {
         state.status = 'planned'
         return { ...result, workflowGuidance: replanGuidance }
       } catch (error) {
+        state.failure = failureMessage(error)
         state.status = 'replan_failed'
         throw error
       }

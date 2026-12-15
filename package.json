@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "An opt-in Codex planning bridge for DeepSeek Harness.",
   "type": "module",

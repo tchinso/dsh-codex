@@ -5,6 +5,8 @@ description: Use Codex for an initial implementation plan and consequential bloc
 
 Call codex_plan before performing implementation or independent investigation. Forward the original user request without paraphrasing and include relevant conversation context.
 
+Await codex_plan on its own and inspect its result before starting other tool calls. Do the same for codex_replan, so another tool error cannot hide the Codex result.
+
 Execute the returned implementation plan in the current working tree using existing DSH tools.
 
 Resolve routine implementation errors independently. Do not escalate minor syntax errors, mechanical corrections, or issues that can be resolved without deviating from the plan.

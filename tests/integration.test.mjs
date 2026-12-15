@@ -19,7 +19,7 @@ function harness({ fail = false, failReplan = false } = {}) {
   const workflow = {
     async plan(args, context) {
       calls.push({ operation: 'plan', args, context })
-      if (fail) throw new Error('planning failed')
+      if (fail) throw new Error(typeof fail === 'string' ? fail : 'planning failed')
       return { status: 'planned', plan: 'Complete plan' }
     },
     async replan(args, context) { calls.push({ operation: 'replan', args, context }); if (failReplan) throw new Error('replan failed'); return { status: 'replanned', instructions: 'Continue' } },
@@ -128,6 +128,27 @@ test('planning failure prevents further workflow calls', async () => {
   await assert.rejects(h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }), /planning failed/)
   await assert.rejects(h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }), /failed/)
   await assert.rejects(h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal }), /codex_plan/)
+  h.dispose()
+})
+
+test('a lost planning failure remains visible on subsequent calls without running another plan', async () => {
+  const h = harness({ fail: 'Codex authentication failed' })
+  await h.step([h.user('$dsh-codex Build it')])
+  // A surrounding concurrent tool call can fail first and hide this result.
+  await h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }).catch(() => {})
+  await assert.rejects(h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }), /Codex authentication failed/)
+  assert.equal(h.calls.filter(call => call.operation === 'plan').length, 1)
+  h.dispose()
+})
+
+test('a lost replanning failure remains visible on subsequent calls without running another replan', async () => {
+  const h = harness({ failReplan: true })
+  await h.step([h.user('$dsh-codex Build it')])
+  await h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal })
+  const args = { blocker: 'API is missing', unresolvedDecisions: 'Choose a replacement' }
+  await h.tools.get('codex_replan').execute(args, { agent: h.agent, signal: h.signal }).catch(() => {})
+  await assert.rejects(h.tools.get('codex_replan').execute(args, { agent: h.agent, signal: h.signal }), /replan failed/)
+  assert.equal(h.calls.filter(call => call.operation === 'replan').length, 1)
   h.dispose()
 })
 
