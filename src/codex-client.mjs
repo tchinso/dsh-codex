@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
-import { ensureCodex } from './codex-install.mjs';
+import { ensureCodex, findInstalledLauncher } from './codex-install.mjs';
 
 // These switches also prevent plugin-bundled tools and hooks from escaping the
 // command sandbox. Unsupported switches cause Codex to fail, not fall back.
@@ -48,6 +48,23 @@ function classify(message) {
   return 'Codex failed. Check the Codex installation and run it independently to diagnose the problem.';
 }
 
+async function loginStatus(command, workspace, signal, spawn) {
+  return new Promise(resolve => {
+    let child, done = false, output = '';
+    const finish = status => { if (done) return; done = true; clearTimeout(timer); signal.removeEventListener('abort', abort); if (child) stop(child); resolve(status); };
+    const abort = () => finish({ authentication: 'unknown', cli: 'unknown' });
+    const timer = setTimeout(abort, 5000);
+    if (signal.aborted) return abort();
+    signal.addEventListener('abort', abort, { once: true });
+    try { child = start(command, ['login', 'status'], workspace, spawn); } catch { return finish({ authentication: 'unknown', cli: 'unknown' }); }
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output = (output + chunk.toString()).slice(-8192); });
+    child.on('error', error => finish({ authentication: 'unknown', cli: error?.code === 'ENOENT' ? 'not found' : 'unknown' }));
+    child.on('close', code => finish({ cli: 'available', authentication: /not logged in/i.test(output) ? 'not logged in' : code === 0 && /logged in/i.test(output) ? 'ok' : 'unknown' }));
+    child.stdin.on('error', () => {});
+    child.stdin.end();
+  });
+}
+
 // The elevated sandbox starts its worker with CreateProcessWithLogonW. A
 // disabled and stopped Secondary Logon service makes that fail with 1058,
 // although the app-server sandbox readiness check can still report ready.
@@ -77,8 +94,12 @@ async function serviceQuery(file, args, signal, spawn) {
   });
 }
 
-async function checkSecondaryLogon(signal, spawn) {
+async function checkSecondaryLogon(signal, spawn, diagnostic) {
   const config = await serviceQuery('reg.exe', ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\seclogon', '/v', 'Start'], signal, spawn);
+  if (diagnostic) {
+    const status = await serviceQuery('sc.exe', ['query', 'seclogon'], signal, spawn);
+    diagnostic({ secondaryLogon: /\bSTATE\s*:\s*4\s+RUNNING\b/i.test(status || '') ? 'running' : /\bSTATE\s*:\s*1\s+STOPPED\b/i.test(status || '') ? 'stopped' : 'unknown' });
+  }
   if (!config || !/\bREG_DWORD\s+0x0*4\b/i.test(config)) return;
   const status = await serviceQuery('sc.exe', ['query', 'seclogon'], signal, spawn);
   if (status && /\bSTATE\s*:\s*1\s+STOPPED\b/i.test(status)) {
@@ -141,7 +162,7 @@ async function checkConfig({ command, workspace, signal, spawn }) {
       }
     });
     child.stdin.on('error', () => {});
-    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.6.0' }, capabilities: {} } }) + '\n');
+    child.stdin.write(JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'dsh-codex', version: '0.7.0' }, capabilities: {} } }) + '\n');
   });
 }
 
@@ -186,7 +207,7 @@ async function execute({ command, workspace, prompt, sessionId, model, reasoning
 
 /** Invoke only the official local CLI. The optional spawn argument is for tests. */
 let cachedLauncher;
-export async function runCodex({ workspace, prompt, sessionId, model, reasoningEffort = 'high', outputSchema, timeoutMs = 600000, signal, spawn = nodeSpawn, command, install = ensureCodex }) {
+export async function runCodex({ workspace, prompt, sessionId, model, reasoningEffort = 'high', outputSchema, timeoutMs = 600000, signal, spawn = nodeSpawn, command, install = ensureCodex, diagnostic }) {
   if (!path.isAbsolute(workspace) || typeof prompt !== 'string' || !prompt.trim()) throw new Error('A workspace and nonempty prompt are required.');
   if (sessionId && !uuid.test(sessionId)) throw new Error('Invalid Codex session identity.');
   if (!efforts.has(reasoningEffort)) throw new Error('Unsupported Codex reasoning effort.');
@@ -199,9 +220,12 @@ export async function runCodex({ workspace, prompt, sessionId, model, reasoningE
   const timer = setTimeout(abort, timeoutMs);
   try {
     let launcher = command || cachedLauncher || (process.platform === 'win32' ? 'codex.exe' : 'codex');
+    if (diagnostic && !command && !cachedLauncher) launcher = await findInstalledLauncher() || launcher;
+    if (diagnostic) diagnostic(await loginStatus(launcher, workspace, controller.signal, spawn));
     let defaults;
     try { defaults = await checkConfig({ command: launcher, workspace, signal: controller.signal, spawn }); }
     catch (error) {
+      if (error.code === 'CODEX_NOT_FOUND' && diagnostic) { diagnostic({ cli: 'not found' }); throw error; }
       if (error.code !== 'CODEX_NOT_FOUND' || command) throw error;
       // ENOENT can also mean that the working directory disappeared.
       const directory = await stat(workspace).catch(() => null);
@@ -211,9 +235,12 @@ export async function runCodex({ workspace, prompt, sessionId, model, reasoningE
       defaults = await checkConfig({ command: launcher, workspace, signal: controller.signal, spawn });
       cachedLauncher = launcher;
     }
-    if (process.platform === 'win32' && defaults.windowsSandbox === 'elevated') await checkSecondaryLogon(controller.signal, spawn);
+    diagnostic?.({ cli: 'available', model: model || defaults.model || null, sandbox: process.platform === 'win32' ? defaults.windowsSandbox : 'read-only', sandboxReady: process.platform === 'win32' ? defaults.windowsReady : 'not checked', secondaryLogon: process.platform === 'win32' && defaults.windowsSandbox === 'elevated' ? 'unknown' : 'not applicable' });
+    if (process.platform === 'win32' && defaults.windowsSandbox === 'elevated') await checkSecondaryLogon(controller.signal, spawn, diagnostic);
     if (controller.signal.aborted) throw new Error('Codex operation cancelled or timed out.');
     if (process.platform === 'win32' && !defaults.windowsReady) throw new Error('Codex Windows sandbox is not ready. Complete or repair the Codex sandbox setup before using this bridge.');
-    return await execute({ command: launcher, workspace, prompt, sessionId, model: model || defaults.model, reasoningEffort, outputSchema, windowsSandbox: defaults.windowsSandbox, signal: controller.signal, spawn });
+    const result = await execute({ command: launcher, workspace, prompt, sessionId, model: model || defaults.model, reasoningEffort, outputSchema, windowsSandbox: defaults.windowsSandbox, signal: controller.signal, spawn });
+    diagnostic?.({ connection: 'ok', authentication: 'ok' });
+    return result;
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
 }

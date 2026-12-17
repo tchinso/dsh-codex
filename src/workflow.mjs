@@ -51,6 +51,21 @@ export function createWorkflow(config = {}, dependencies = {}) {
   }
 
   return {
+    async test(_args, context) {
+      const key = await keyOf(context);
+      return exclusive(key, context.signal, async signal => {
+        const status = { cli: 'unknown', connection: 'unknown', authentication: 'unknown', model: config.model || null,
+          planningEffort: config.planningEffort || 'high', replanningEffort: config.replanningEffort || 'high',
+          sandbox: 'unknown', sandboxReady: 'unknown', secondaryLogon: 'unknown' };
+        try {
+          await run({ ...options(await realpath(context.workspace), 'Reply with OK.', undefined, config.planningEffort, signal), diagnostic: update => Object.assign(status, update) });
+        } catch (error) {
+          status.error = error instanceof Error ? error.message : 'Codex check failed.';
+          if (/authentication failed/i.test(status.error)) status.authentication = 'failed';
+        }
+        return status;
+      });
+    },
     async plan(args, context) {
       const key = await keyOf(context);
       if (!context.newTask) {

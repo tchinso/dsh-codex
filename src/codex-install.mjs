@@ -30,6 +30,14 @@ export async function findExistingLauncher({ env = process.env, platform = proce
   return undefined;
 }
 
+export async function findInstalledLauncher({ env = process.env, platform = process.platform } = {}) {
+  const existing = await findExistingLauncher({ env, platform });
+  if (existing || platform !== 'win32') return existing;
+  const base = path.join(env.LOCALAPPDATA || path.join(homedir(), 'AppData', 'Local'), 'dsh-codex', 'codex-cli');
+  const launcher = path.join(base, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
+  return await exists(launcher) && await exists(path.join(base, '.dsh-codex-install-complete')) ? { file: process.execPath, prefix: [launcher] } : undefined;
+}
+
 export async function ensureCodex({ signal, env = process.env, installDir, runInstaller = runWindowsInstaller } = {}) {
   if (signal?.aborted) throw new Error('Codex installation cancelled or timed out.');
   if (installInFlight) return waitForInstall(installInFlight, signal);

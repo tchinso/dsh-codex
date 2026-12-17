@@ -22,6 +22,8 @@ export const Config = z.object({
 
 const skillPath = new URL('../skills/dsh-codex/SKILL.md', import.meta.url)
 const skillContent = readFileSync(skillPath, 'utf8')
+const testSkillPath = new URL('../skills/dsh-codex-test/SKILL.md', import.meta.url)
+const testSkillContent = readFileSync(testSkillPath, 'utf8')
 const replanGuidance = 'Implement Codex instructions with DSH tools. Codex owns technical decisions: before any implementation choice, fix, tradeoff, or verification strategy not explicitly settled by Codex, stop and call codex_replan with the decision and evidence. Also call at planned checkpoints when substantial work remains. Execute unambiguous mechanical details; preserve completed work and valid checks. If replanning fails, stop and report the failure.'
 const failureMessage = error => error instanceof Error && error.message ? error.message : 'Unknown error.'
 const textOutput = {
@@ -80,6 +82,7 @@ export function apply(ctx, config = {}) {
 // tested without starting Codex.
 export function mount(ctx, workflow) {
   const active = new WeakMap()
+  const testRequests = new WeakSet()
   const lifecycle = new AbortController()
   const disposers = []
   const runContext = async (agent, signal, newTask = false) => {
@@ -106,6 +109,27 @@ export function mount(ctx, workflow) {
     resourceBase: { kind: 'directory', path: fileURLToPath(new URL('../skills/dsh-codex/', import.meta.url)) },
     content: skillContent,
   }))
+
+  disposers.push(ctx.skills.register({
+    name: 'dsh-codex-test',
+    description: 'Check the Codex bridge when explicitly requested by the user.',
+    source: 'runtime',
+    invocation: { modelInvocable: false, userInvocable: true },
+    resourceBase: { kind: 'directory', path: fileURLToPath(new URL('../skills/dsh-codex-test/', import.meta.url)) },
+    content: testSkillContent,
+  }))
+
+  disposers.push(ctx.tools.register(defineTool({
+    name: 'codex_test',
+    description: 'Run the explicitly requested Codex bridge diagnostic.',
+    parameters: {},
+    output: textOutput,
+    async execute(_args, exec) {
+      if (!exec.agent || !testRequests.has(exec.agent)) throw new Error('Invoke /dsh-codex-test to run the diagnostic.')
+      testRequests.delete(exec.agent)
+      return workflow.test({}, await runContext(exec.agent, exec.signal))
+    },
+  })))
 
   disposers.push(ctx.tools.register(defineTool({
     name: 'codex_plan',
@@ -216,6 +240,11 @@ export function mount(ctx, workflow) {
   disposers.push(ctx.on('agent/pre-step', async ({ agent, messages, signal }, next) => {
     const decision = await next()
     if (decision.kind === 'reject') return decision
+    if (messages.some(message => message.source?.kind === 'user')) testRequests.delete(agent)
+    if (messages.some(message => message.source?.kind === 'user' && message.content?.some(block => block.type === 'text' && /(^|\s)\/dsh-codex-test(?=\s|$)/.test(block.text)))) {
+      if (signal?.aborted) signal.throwIfAborted()
+      testRequests.add(agent)
+    }
     const request = explicitRequest(messages)
     if (request === undefined) {
       const state = active.get(agent)

@@ -94,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.6.0.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.0.tgz).Path)" --config.auto-install-peers=true
 ```
 
 Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
@@ -104,7 +104,7 @@ To update the local package, rebuild and pack it, then reinstall it:
 ```powershell
 npm run build
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.6.0.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.0.tgz).Path)" --config.auto-install-peers=true
 ```
 
 The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.
@@ -131,6 +131,10 @@ When an unexpected situation requires a consequential decision outside the plan,
 
 The initial planning hook includes a bounded, heuristic selection of the current session's earlier discussion. For requests depending on earlier decisions, include the essential details in the invoked message as well. Attachments must be described in text.
 
+### Connection check
+
+Run `/dsh-codex-test` in DSH to check the bridge with a real Codex request. It reports authentication, the configured model and planning and replanning reasoning efforts, and sandbox status. On Windows with the elevated sandbox it also checks the Secondary Logon service. Unavailable results are reported as unknown; when no model is configured, Codex selects its default. This sends a short model request and may consume quota. It finds an existing CLI and uses the same safety checks as normal tasks; it does not install the CLI. The command is available only when DSH has mounted this plugin and its required injected services; it cannot diagnose a plugin that failed to load.
+
 ## Configuration
 
 DSH exposes the bundle's schema in its plugin settings. Options are the Codex model, independent planning and replanning reasoning efforts, a replan limit (`maxReplans`, default 15), timeout in seconds (default 570), session resumption, and paths to prompt overrides. The default reasoning effort is `high`; an empty model uses the existing Codex default. Use values supported by your installed Codex version. Replanning needs session resumption enabled.
@@ -156,3 +160,4 @@ The plugin collects bounded working-tree metadata and paths, rather than file co
 ## Compatibility limitations
 
 DSH's built-in explicit skill gesture in 0.2.2-rc.5 is `/name`; this bundle supports `/dsh-codex` and `$dsh-codex`. The timing of planning and replanning depends on the configured DSH model following the instructions. Plugin registration was checked in an isolated DSH 0.3.0-rc.2 profile, but the complete workflow with a real model has not been verified. Codex CLI support varies by version; unsupported safety options are errors rather than an unsafe fallback. Optional final Codex review is not implemented.
+

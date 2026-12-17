@@ -27,9 +27,9 @@ test('delegates decisions and retains read-only planning for the same session', 
   assert.equal(calls[0].sandbox, undefined);
   assert.equal(calls[1].sandbox, undefined);
   assert.equal(calls[1].sessionId, 'x-thread');
-  assert.match(calls[0].prompt, /responsible for the technical judgment/);
+  assert.match(calls[0].prompt, /Codex makes the technical decisions/);
   assert.match(calls[0].prompt, /Do not modify files or invoke DSH/);
-  assert.match(calls[1].prompt, /determining the next approach/);
+  assert.match(calls[1].prompt, /Codex makes the technical decisions/);
   assert.match(calls[1].prompt, /do not launch DSH or modify project files/);
 });
 
@@ -199,4 +199,25 @@ test('supports distinct decision checkpoints and honors the replan limit', async
   await workflow.replan({ ...report, unresolvedDecisions: 'choose error handling' }, context);
   await assert.rejects(workflow.replan({ ...report, unresolvedDecisions: 'choose tests' }, context), /limit/);
   assert.equal(calls.length, 3);
+});
+
+test('diagnostic reports partial results when a Codex preflight fails', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-diagnostic-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const workflow = createWorkflow({ model: 'test-model', planningEffort: 'low', replanningEffort: 'high' }, {
+    runCodex: async options => {
+      assert.equal(options.model, 'test-model');
+      assert.equal(options.reasoningEffort, 'low');
+      options.diagnostic({ authentication: 'ok', cli: 'available', sandbox: 'elevated', sandboxReady: false });
+      throw new Error('Codex Windows sandbox is not ready.');
+    },
+  });
+  const result = await workflow.test({}, { workspace: dir, sessionId: 's' });
+  assert.equal(result.authentication, 'ok');
+  assert.equal(result.connection, 'unknown');
+  assert.equal(result.sandboxReady, false);
+  assert.equal(result.model, 'test-model');
+  assert.equal(result.planningEffort, 'low');
+  assert.equal(result.replanningEffort, 'high');
+  assert.match(result.error, /sandbox is not ready/);
 });

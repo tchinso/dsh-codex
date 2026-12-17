@@ -19,6 +19,7 @@ function harness({ fail = false, failReplan = false, interruptPlan = false, inte
   const listeners = new Map()
   const removed = []
   const workflow = {
+    async test(args, context) { calls.push({ operation: 'test', args, context }); return { connection: 'ok' } },
     async plan(args, context) {
       calls.push({ operation: 'plan', args, context })
       if (interruptPlan) {
@@ -57,7 +58,7 @@ function harness({ fail = false, failReplan = false, interruptPlan = false, inte
 
 test('registers the native skill and tools; ordinary messages never call Codex', async () => {
   const h = harness()
-  assert.deepEqual([...h.tools.keys()], ['codex_plan', 'codex_replan', 'codex_finish'])
+  assert.deepEqual([...h.tools.keys()], ['codex_test', 'codex_plan', 'codex_replan', 'codex_finish'])
   assert.equal(h.ctx.skills.skill.name, 'dsh-codex')
   assert.equal(h.ctx.skills.skill.invocation.modelInvocable, false)
   const messages = [h.user('Improve this application.')]
@@ -202,7 +203,7 @@ test('plugin text cannot forge activation, and disposal unregisters contribution
   assert.throws(() => explicitRequest([{ source: { kind: 'user' }, content: [{ type: 'text', text: '$dsh-codex' }] }]), /provide a task/)
   const h = harness()
   h.dispose()
-  assert.deepEqual(new Set(h.removed), new Set(['agent/pre-step', 'tools/result', 'dsh-codex', 'codex_plan', 'codex_replan', 'codex_finish']))
+  assert.deepEqual(new Set(h.removed), new Set(['agent/pre-step', 'tools/result', 'dsh-codex', 'dsh-codex-test', 'codex_test', 'codex_plan', 'codex_replan', 'codex_finish']))
   assert.equal(h.calls.at(-1).operation, 'dispose')
 })
 
@@ -293,4 +294,14 @@ test('removed dsh-codexx invocations do not activate the workflow', () => {
   for (const gesture of ['/dsh-codexx', '$dsh-codexx', '/dsh-codexx/file']) {
     assert.equal(explicitRequest([user(gesture + ' task')]), undefined)
   }
+})
+
+test('diagnostic requires an explicit user slash invocation and does not activate planning', async () => {
+  const h = harness()
+  await assert.rejects(h.tools.get('codex_test').execute({}, { agent: h.agent, signal: h.signal }), /Invoke/)
+  await h.step([h.user('/dsh-codex-test')])
+  assert.equal((await h.tools.get('codex_test').execute({}, { agent: h.agent, signal: h.signal })).connection, 'ok')
+  await assert.rejects(h.tools.get('codex_test').execute({}, { agent: h.agent, signal: h.signal }), /Invoke/)
+  await assert.rejects(h.tools.get('codex_plan').execute({}, { agent: h.agent, signal: h.signal }), /inactive/)
+  h.dispose()
 })
