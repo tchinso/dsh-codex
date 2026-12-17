@@ -13,7 +13,7 @@ export const Config = z.object({
   model: z.string().description('Codex model; empty uses the Codex default.'),
   planningEffort: z.union(reasoningEfforts).default('high').description('Planning reasoning effort.'),
   replanningEffort: z.union(reasoningEfforts).default('high').description('Replanning reasoning effort.'),
-  maxReplans: z.number().default(5).description('Maximum replans per task.'),
+  maxReplans: z.number().default(15).description('Maximum replans per task.'),
   timeoutSeconds: z.number().default(570).description('Codex call timeout in seconds.'),
   resume: z.boolean().default(true).description('Resume the task planning session.'),
   planPromptPath: z.string().description('Optional planning prompt override path.'),
@@ -22,8 +22,7 @@ export const Config = z.object({
 
 const skillPath = new URL('../skills/dsh-codex/SKILL.md', import.meta.url)
 const skillContent = readFileSync(skillPath, 'utf8')
-const replanGuidance = 'While executing this plan, call codex_replan before choosing an unplanned consequential design change, a workaround for a missing planned API or incompatible dependency, or proceeding past a stop condition. Call when reasonable attempts repeatedly fail. Fix routine errors within the plan independently. If replanning fails, stop and report the failure.'
-const errorGuidance = 'The same tool has failed repeatedly. Check whether this is a routine error with an obvious fix within the plan. If reasonable attempts have failed or the next step requires an unplanned consequential decision, stop and call codex_replan; do not choose the design change yourself.'
+const replanGuidance = 'Implement Codex instructions with DSH tools. Codex owns technical decisions: before any implementation choice, fix, tradeoff, or verification strategy not explicitly settled by Codex, stop and call codex_replan with the decision and evidence. Also call at planned checkpoints when substantial work remains. Execute unambiguous mechanical details; preserve completed work and valid checks. If replanning fails, stop and report the failure.'
 const failureMessage = error => error instanceof Error && error.message ? error.message : 'Unknown error.'
 const textOutput = {
   schema: { type: 'object', additionalProperties: true, properties: {} },
@@ -145,7 +144,7 @@ export function mount(ctx, workflow) {
 
   disposers.push(ctx.tools.register(defineTool({
     name: 'codex_replan',
-    description: 'Call before changing the plan for an unexpected consequential decision, missing API, incompatibility, stop condition, or repeated failed attempts.',
+    description: 'Request Codex direction at a planned checkpoint or before an unresolved decision, missing API, incompatibility, stop condition, or repeated failed attempts.',
     parameters: {
       blocker: { type: 'string', description: 'What changed or blocked the current plan.', required: true },
       completedSteps: { type: 'string', description: 'Completed work, or none yet.' },
@@ -223,7 +222,7 @@ export function mount(ctx, workflow) {
       if (state?.status !== 'planned' || !state.failureReminder) return decision
       if (signal?.aborted) signal.throwIfAborted()
       state.failureReminder = false
-      const reminder = createUserMessage({ source: { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' }, content: [{ type: 'text', text: errorGuidance }] })
+      const reminder = createUserMessage({ source: { kind: 'skill-invocation', name: 'dsh-codex', form: 'instructions' }, content: [{ type: 'text', text: replanGuidance }] })
       return { ...decision, messages: [...decision.messages, reminder] }
     }
     if (signal?.aborted) signal.throwIfAborted()

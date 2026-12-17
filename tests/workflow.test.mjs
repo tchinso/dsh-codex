@@ -9,6 +9,30 @@ import { collectWorkspace } from '../src/context-collector.mjs';
 
 const planResult = plan => JSON.stringify({ status: 'ready', plan, reason: '', inspected_files: ['src/index.js'] });
 
+test('delegates decisions and retains read-only planning for the same session', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-codex-x-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const calls = [];
+  const workflow = createWorkflow({}, {
+    collectWorkspace: async () => ({ text: 'working tree', fingerprint: 'state' }),
+    runCodex: async options => {
+      calls.push(options);
+      return { sessionId: options.sessionId || 'x-thread', text: options.sessionId ? 'finished' : planResult('work done') };
+    },
+  });
+  const context = { workspace: dir, sessionId: 'session' };
+  await workflow.plan({ request: '/dsh-codex task' }, { ...context, newTask: true });
+  const report = { blocker: 'b', completedSteps: 'done', affectedFiles: [], completedChecks: 'none', attemptedSolutions: 'none', unresolvedDecisions: 'choose' };
+  await workflow.replan(report, context);
+  assert.equal(calls[0].sandbox, undefined);
+  assert.equal(calls[1].sandbox, undefined);
+  assert.equal(calls[1].sessionId, 'x-thread');
+  assert.match(calls[0].prompt, /responsible for the technical judgment/);
+  assert.match(calls[0].prompt, /Do not modify files or invoke DSH/);
+  assert.match(calls[1].prompt, /determining the next approach/);
+  assert.match(calls[1].prompt, /do not launch DSH or modify project files/);
+});
+
 test('planning and replanning keep sessions isolated and preserve task details', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh codex 한글 '));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -157,4 +181,22 @@ test('does not accept blocked, uninspected, empty, or malformed plans', async t 
     await assert.rejects(workflow.plan({ request: 'task' }, { workspace: dir, sessionId: 's', newTask: true }), expected);
     await assert.rejects(workflow.plan({ request: 'task' }, { workspace: dir, sessionId: 's' }), /No active/);
   }
+});
+
+test('supports distinct decision checkpoints and honors the replan limit', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-x-decisions-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const calls = [];
+  const workflow = createWorkflow({ maxReplans: 2 }, {
+    collectWorkspace: async () => ({ text: 'non-Git workspace', fingerprint: 'unchanged' }),
+    runCodex: async options => { calls.push(options); return { sessionId: options.sessionId || 'thread', text: options.sessionId ? 'instructions' : planResult('plan') }; },
+  });
+  const context = { workspace: dir, sessionId: 's' };
+  await workflow.plan({ request: 'task' }, { ...context, newTask: true });
+  const report = { blocker: 'checkpoint', completedSteps: 'done', affectedFiles: [], completedChecks: 'none', attemptedSolutions: 'none', unresolvedDecisions: 'choose API' };
+  await workflow.replan(report, context);
+  await assert.rejects(workflow.replan(report, context), /already been escalated/);
+  await workflow.replan({ ...report, unresolvedDecisions: 'choose error handling' }, context);
+  await assert.rejects(workflow.replan({ ...report, unresolvedDecisions: 'choose tests' }, context), /limit/);
+  assert.equal(calls.length, 3);
 });

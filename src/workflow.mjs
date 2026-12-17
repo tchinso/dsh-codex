@@ -83,7 +83,7 @@ export function createWorkflow(config = {}, dependencies = {}) {
         if (!args.blocker?.trim() || !args.completedSteps || !args.affectedFiles || !args.completedChecks || !args.attemptedSolutions || !args.unresolvedDecisions) {
           throw new Error('Provide the blocker, completed steps, affected files, checks, attempted solutions, and unresolved decisions.');
         }
-        if (state.replans >= (config.maxReplans ?? 5)) throw new Error('Replanning limit reached; preserve the work and ask the user how to proceed.');
+        if (state.replans >= (config.maxReplans ?? 15)) throw new Error('Replanning limit reached; preserve the work and ask the user how to proceed.');
         if (config.resume === false) throw new Error('Session resumption is disabled; cannot safely replan this task.');
         const [instructions, current] = await Promise.all([
           readFile(config.replanPromptPath || defaultReplan, 'utf8'),
@@ -91,8 +91,9 @@ export function createWorkflow(config = {}, dependencies = {}) {
         ]);
         const normalized = args.blocker.toLowerCase().replace(/\s+/g, ' ').trim();
         const terms = words(normalized);
-        if (state.blockers.some(previous => previous.fingerprint === current.fingerprint && (previous.text === normalized || similar(previous.terms, terms)))) throw new Error('This blocker has already been escalated without observable workspace progress. Ask the user how to proceed.');
-        state.blockers.push({ text: normalized, terms, fingerprint: current.fingerprint });
+        const decision = args.unresolvedDecisions.toLowerCase().replace(/\s+/g, ' ').trim();
+        if (state.blockers.some(previous => previous.fingerprint === current.fingerprint && (previous.text === normalized || similar(previous.terms, terms)) && (previous.decision === decision))) throw new Error('This blocker has already been escalated without observable workspace progress. Ask the user how to proceed.');
+        state.blockers.push({ text: normalized, terms, decision, fingerprint: current.fingerprint });
         state.replans++;
         const prompt = `${instructions}\n\nOriginal task:\n${state.request}\n\nRelevant context and constraints:\n${json({ context: state.context, constraints: state.constraints })}\n\nWorkspace: ${state.workspace}\n\nInitial workspace state:\n${state.baseline}\n\nCurrent workspace state:\n${current.text}\n\nBlocker report from DSH:\n${json(args)}\n\nReturn the decision, remaining implementation and verification steps, and explicitly say whether user input is required. Redispatch means returning instructions to this DSH agent; do not launch DSH or modify project files.`;
         try {

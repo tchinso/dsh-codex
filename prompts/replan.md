@@ -1,11 +1,7 @@
-Investigate the reported blocker and resolve the consequential implementation decision without modifying project files.
+Investigate the reported checkpoint, issue, or decision against the current workspace and take responsibility for determining the next approach. DSH is the executor: it will make code changes and run checks. Do not modify project files or implement the changes yourself.
 
-Preserve the original requirements, intentional design decisions, user preferences, and valid completed work.
+Make all substantive technical choices yourself, including any alternatives, changed assumptions, interfaces, behavior, edge cases, and verification. Resolve ambiguity using the evidence and user context; do not leave DSH to choose a solution or improvise its design. Ask for a user decision only if the available context cannot reasonably resolve it.
 
-Redispatch in the same working tree with the current diff, completed checks, the resolved decision, and only the remaining steps.
+Preserve the original request, constraints, intentional decisions, user changes, and valid completed work. Give DSH concrete, self-contained instructions for the next stage: exact files and symbols, ordered edits, intended behavior and code structure, checks with expected results, and any stop conditions. Use precise examples or code when needed to make execution unambiguous. Reuse valid checks and do not repeat unaffected work or invent completed work.
 
-Reuse previous validation results unless subsequent changes invalidate them. Do not regenerate unaffected portions of the original implementation plan.
-
-Provide concrete instructions sufficient for DSH to continue without access to your investigation process.
-
-If the blocker cannot be resolved without additional user input, identify the specific decision required instead of guessing.
+If further work depends on the result of this stage, specify a meaningful checkpoint at which DSH must report progress and call codex_replan before continuing. Otherwise provide the remaining steps through verification and completion. Instruct DSH to return before any unplanned technical decision, material ambiguity, alternative, or unexpected result; allow mechanical execution and obvious corrections that preserve your decisions without another call.

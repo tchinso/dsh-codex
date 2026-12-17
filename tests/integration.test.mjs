@@ -4,6 +4,7 @@ import { mount, explicitRequest, relevantContext, Config } from '../src/index.mj
 
 test('accepts Codex reasoning effort settings for both planning stages', () => {
   assert.equal(Config({}).timeoutSeconds, 570)
+  assert.equal(Config({}).maxReplans, 15)
   for (const effort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']) {
     const config = Config({ planningEffort: effort, replanningEffort: effort })
     assert.equal(config.planningEffort, effort)
@@ -41,7 +42,7 @@ function harness({ fail = false, failReplan = false, interruptPlan = false, inte
   }
   const ctx = {
     tools: { register(tool) { tools.set(tool.name, tool); return () => removed.push(tool.name) } },
-    skills: { register(skill) { this.skill = skill; return () => removed.push(skill.name) } },
+    skills: { all: new Map(), register(skill) { this.all.set(skill.name, skill); if (skill.name === 'dsh-codex') this.skill = skill; return () => removed.push(skill.name) } },
     on(event, listener) { listeners.set(event, listener); return () => removed.push(event) },
     workingDirectory: { async ensure() { return 'C:\\workspace with spaces\\한글' } },
   }
@@ -86,7 +87,8 @@ for (const gesture of ['$dsh-codex', '/dsh-codex']) test(`${gesture} requires th
   await assert.rejects(h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal }), /codex_plan/)
   const planned = await h.tools.get('codex_plan').execute({ request: 'paraphrase' }, { agent: h.agent, signal: h.signal })
   assert.equal(planned.plan, 'Complete plan')
-  assert.match(planned.workflowGuidance, /codex_replan/)
+  assert.match(planned.workflowGuidance, /Codex owns technical decisions/)
+  assert.match(h.ctx.skills.skill.content, /Codex owns the technical judgment and direction/)
   assert.equal(h.calls[0].args.request, request)
   assert.equal(h.calls[0].context.newTask, true)
   assert.equal(h.calls[0].context.sessionId, 'session-1')
@@ -244,7 +246,7 @@ test('consecutive failed tools add one reminder without invoking Codex', async (
   assert.equal((await h.step([])).messages.length, 0)
   h.result('editor', failed)
   const step = await h.step([])
-  assert.match(step.messages[0].content[0].text, /call codex_replan/)
+  assert.match(step.messages[0].content[0].text, /call codex_replan/i)
   assert.equal(h.calls.filter(call => call.operation === 'replan').length, 0)
   assert.equal((await h.step([])).messages.length, 0)
   h.result('editor', failed)
@@ -284,4 +286,11 @@ test('context is bounded to recent text in the current session when a request us
   assert.equal(relevantContext(agent, '$dsh-codex Build a tool'), undefined)
   assert.match(relevantContext(agent, '$dsh-codex Continue this work'), /Use blue accents/)
   assert.doesNotMatch(relevantContext(agent, '$dsh-codex Continue this work'), /ignored/)
+})
+
+test('removed dsh-codexx invocations do not activate the workflow', () => {
+  const user = text => ({ source: { kind: 'user' }, content: [{ type: 'text', text }] })
+  for (const gesture of ['/dsh-codexx', '$dsh-codexx', '/dsh-codexx/file']) {
+    assert.equal(explicitRequest([user(gesture + ' task')]), undefined)
+  }
 })
