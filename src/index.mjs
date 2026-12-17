@@ -101,6 +101,57 @@ export function mount(ctx, workflow) {
     return state
   }
 
+  // A Codex operation belongs to the task, not an individual run_code call.
+  const startOperation = (state, kind, action) => {
+    const controller = new AbortController()
+    const operation = { kind, controller, status: 'pending' }
+    state.operation = operation
+    operation.promise = (async () => {
+      try {
+        if (state.predecessor) await state.predecessor
+        controller.signal.throwIfAborted()
+        const result = await action(AbortSignal.any([controller.signal, lifecycle.signal]))
+        operation.status = 'completed'
+        operation.result = { ...result, workflowGuidance: replanGuidance }
+        state.status = 'planned'
+      } catch (error) {
+        if (controller.signal.aborted || lifecycle.signal.aborted) {
+          operation.status = 'cancelled'
+          state.status = kind === 'plan' ? 'pending' : 'planned'
+        } else {
+          operation.status = 'failed'
+          operation.error = failureMessage(error)
+          state.failure = operation.error
+          state.status = kind === 'plan' ? 'failed' : 'replan_failed'
+        }
+      }
+    })()
+    return { status: 'pending' }
+  }
+  const waitForOperation = async (operation, signal) => {
+    if (signal?.aborted) signal.throwIfAborted()
+    if (operation.status === 'pending') {
+      let timer, abort
+      try {
+        await Promise.race([
+          operation.promise,
+          new Promise(resolve => { timer = setTimeout(resolve, 30000) }),
+          ...(signal ? [new Promise((_, reject) => {
+            abort = () => reject(signal.reason ?? new Error('Wait cancelled.'))
+            signal.addEventListener('abort', abort, { once: true })
+          })] : []),
+        ])
+      } finally {
+        clearTimeout(timer)
+        if (abort) signal.removeEventListener('abort', abort)
+      }
+    }
+    if (operation.status === 'pending') return { status: 'pending' }
+    if (operation.status === 'failed') throw new Error('Codex ' + operation.kind + ' failed: ' + operation.error + '. Report the failure and stop this task.')
+    if (operation.status === 'cancelled') return { status: 'cancelled' }
+    return operation.result
+  }
+
   disposers.push(ctx.skills.register({
     name: 'dsh-codex',
     description: 'Use only when the user explicitly invokes /dsh-codex or $dsh-codex.',
@@ -133,7 +184,7 @@ export function mount(ctx, workflow) {
 
   disposers.push(ctx.tools.register(defineTool({
     name: 'codex_plan',
-    description: 'Create the initial Codex plan for the active task.',
+    description: 'Start the initial Codex plan. Returns pending; call codex_wait until completion.',
     parameters: {
       request: { type: 'string', description: 'Original user request.' },
       context: { type: 'string', description: 'Relevant earlier decisions.' },
@@ -141,34 +192,22 @@ export function mount(ctx, workflow) {
     },
     output: textOutput,
     async execute(args, exec) {
+      exec.signal?.throwIfAborted()
       const state = authorized(exec)
-      if (state.status === 'planning') throw new Error('Codex planning is already running.')
+      if (state.status === 'planning') throw new Error('Codex planning is already running; call codex_wait for its result.')
       if (state.status === 'failed') throw new Error(`Codex planning failed: ${state.failure}. Report the failure and stop this task.`)
-      if (state.status === 'replanning') throw new Error('Codex replanning is already running.')
+      if (state.status === 'replanning') throw new Error('Codex replanning is already running; call codex_wait for its result.')
       if (state.status === 'replan_failed') throw new Error(`Codex replanning failed: ${state.failure}. Report the failure and stop this task.`)
-      const newTask = state.status === 'pending'
-      if (newTask) state.status = 'planning'
-      try {
-        const result = await workflow.plan({ ...args, request: state.request, context: state.context || args.context }, await runContext(exec.agent, exec.signal, newTask))
-        if (newTask) state.status = 'planned'
-        return { ...result, workflowGuidance: replanGuidance }
-      } catch (error) {
-        if (newTask) {
-          if (exec.signal?.aborted && !lifecycle.signal.aborted) {
-            state.status = 'pending'
-          } else {
-            state.failure = failureMessage(error)
-            state.status = 'failed'
-          }
-        }
-        throw error
-      }
+      if (state.status === 'planned') return workflow.plan({ ...args, request: state.request, context: state.context || args.context }, await runContext(exec.agent, exec.signal)).then(result => ({ ...result, workflowGuidance: replanGuidance }))
+      state.status = 'planning'
+      return startOperation(state, 'plan', async signal =>
+        workflow.plan({ ...args, request: state.request, context: state.context || args.context }, await runContext(exec.agent, signal, true)))
     },
   })))
 
   disposers.push(ctx.tools.register(defineTool({
     name: 'codex_replan',
-    description: 'Request Codex direction at a planned checkpoint or before an unresolved decision, missing API, incompatibility, stop condition, or repeated failed attempts.',
+    description: 'Start Codex replanning at a checkpoint or unresolved decision. Returns pending; call codex_wait until completion.',
     parameters: {
       blocker: { type: 'string', description: 'What changed or blocked the current plan.', required: true },
       completedSteps: { type: 'string', description: 'Completed work, or none yet.' },
@@ -182,24 +221,39 @@ export function mount(ctx, workflow) {
     async execute(args, exec) {
       const state = authorized(exec)
       if (state.status === 'replan_failed') throw new Error(`Codex replanning failed: ${state.failure}. Report the failure and stop this task.`)
+      if (state.status === 'replanning' || state.status === 'planning') throw new Error('A Codex operation is already running; call codex_wait for its result.')
       if (state.status !== 'planned') throw new Error('Call codex_plan successfully before replanning; stop if replanning has failed.')
       state.status = 'replanning'
       state.toolFailures = undefined
       state.failureReminder = false
-      try {
-        const report = { ...args, completedSteps: args.completedSteps || 'Not reported', affectedFiles: args.affectedFiles || [], errors: args.errors || 'Not reported', completedChecks: args.completedChecks || 'Not reported', attemptedSolutions: args.attemptedSolutions || 'Not reported' }
-        const result = await workflow.replan(report, await runContext(exec.agent, exec.signal))
-        state.status = 'planned'
-        return { ...result, workflowGuidance: replanGuidance }
-      } catch (error) {
-        if (exec.signal?.aborted && !lifecycle.signal.aborted) {
-          state.status = 'planned'
-        } else {
-          state.failure = failureMessage(error)
-          state.status = 'replan_failed'
-        }
-        throw error
-      }
+      const report = { ...args, completedSteps: args.completedSteps || 'Not reported', affectedFiles: args.affectedFiles || [], errors: args.errors || 'Not reported', completedChecks: args.completedChecks || 'Not reported', attemptedSolutions: args.attemptedSolutions || 'Not reported' }
+      return startOperation(state, 'replan', async signal => workflow.replan(report, await runContext(exec.agent, signal)))
+    },
+  })))
+
+  disposers.push(ctx.tools.register(defineTool({
+    name: 'codex_wait',
+    description: 'Wait up to 30 seconds for the current Codex plan or replan. Repeat while pending.',
+    parameters: {},
+    output: textOutput,
+    async execute(_args, exec) {
+      const operation = authorized(exec).operation
+      if (!operation) throw new Error('No Codex plan or replan has been started.')
+      return waitForOperation(operation, exec.signal)
+    },
+  })))
+
+  disposers.push(ctx.tools.register(defineTool({
+    name: 'codex_cancel',
+    description: 'Cancel the current Codex plan or replan.',
+    parameters: {},
+    output: textOutput,
+    async execute(_args, exec) {
+      const operation = authorized(exec).operation
+      if (!operation || operation.status !== 'pending') throw new Error('No Codex operation is running.')
+      operation.controller.abort()
+      await operation.promise
+      return operation.status === 'completed' ? operation.result : { status: 'cancelled' }
     },
   })))
 
@@ -255,7 +309,9 @@ export function mount(ctx, workflow) {
       return { ...decision, messages: [...decision.messages, reminder] }
     }
     if (signal?.aborted) signal.throwIfAborted()
-    active.set(agent, { request, context: relevantContext(agent, request), status: 'pending' })
+    const previous = active.get(agent)?.operation
+    if (previous?.status === 'pending') previous.controller.abort()
+    active.set(agent, { request, context: relevantContext(agent, request), status: 'pending', predecessor: previous?.promise })
     // DSH injects the registered skill for slash gestures itself. Only the
     // legacy dollar gesture needs our own instructions injection.
     if (messages.some(message => message.source?.kind === 'user' && message.content?.some(block => block.type === 'text' && slashGesture.test(block.text)))) return decision

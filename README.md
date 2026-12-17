@@ -69,7 +69,7 @@ Desktop 프로필에서는 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
 
 `planningEffort`와 `replanningEffort`는 `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent`를 지원하며 기본값은 `high`입니다. 설정값은 그대로 Codex에 전달되며 지원 여부는 설치된 Codex CLI 버전과 선택한 모델에 따라 다릅니다. `persistent`에도 `timeoutSeconds`가 적용됩니다.
 
-`run_code`에서 Codex 도구를 호출할 때는 바깥쪽 `timeoutMs`도 설정해야 합니다. 런타임이 허용하는 범위에서 `timeoutSeconds`보다 길게 지정하세요(기본 설정에는 1530000ms). 런타임 상한이 더 낮으면 그 상한이 먼저 적용됩니다. 외부 호출이 시간 초과로 중단된 경우에는 더 긴 제한으로 재시도할 수 있습니다.
+`codex_plan`과 `codex_replan`이 대기 상태를 반환하면 `codex_wait`를 완료될 때까지 반복 호출합니다. 각 호출은 최대 30초 동안 기다리므로 `run_code`의 시간 제한보다 긴 Codex 작업도 처리할 수 있습니다. `run_code`의 대기 호출 제한 시간은 30초보다 길게 설정하세요. 시작된 작업은 `run_code`가 시간 초과되어도 계속되며 `codex_wait`로 결과를 확인할 수 있습니다. Codex 자체에는 설정된 `timeoutSeconds`가 적용됩니다. 실행 중인 작업은 `codex_cancel`로 취소할 수 있으며, 새 명시적 작업을 시작해도 이전 작업이 취소됩니다. DSH 실행만 중지하면 백그라운드 Codex 작업은 계속될 수 있으므로 취소하려면 `codex_cancel`을 호출하세요.
 
 ## 업데이트와 삭제
 
@@ -94,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.0.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.1.tgz).Path)" --config.auto-install-peers=true
 ```
 
 로컬 패키지를 업데이트할 때도 다시 빌드하고 패키징한 후 마지막 설치 명령을 실행하세요.
@@ -135,7 +135,7 @@ DSH 플러그인 설정에서 Codex 모델, 계획 및 재계획 추론 노력, 
 
 Codex에 현재 작업 공간과 읽기 전용 샌드박스, 비대화형 승인 정책을 지정합니다. Windows의 Codex 샌드박스가 준비되지 않았으면 실행을 중단합니다. 로컬 테스트에서는 샌드박스 업데이트가 필요하다는 상태가 보고되었습니다. 모델만 호출하는 최소 테스트는 성공했지만 샌드박스 동작은 검증하지 못했습니다. 사전 검사와 CLI 실행 사이에 설정이 변경될 수 있으므로 사전 검사가 완전한 격리를 보장하지는 않습니다.
 
-플러그인은 작업마다 정확한 Codex 세션을 재개하며, 동시 호출과 반복 장애, 재계획 횟수를 제한합니다. 취소와 시간 초과 시 플러그인이 시작한 프로세스를 종료하지만 Codex 대화 기록은 삭제하지 않습니다.
+플러그인은 작업마다 정확한 Codex 세션을 재개하며, 동시 호출과 반복 장애, 재계획 횟수를 제한합니다. `codex_cancel`로 취소하거나 Codex 자체의 제한 시간이 지나면 플러그인이 시작한 프로세스를 종료하지만 Codex 대화 기록은 삭제하지 않습니다.
 
 Git 변경 내용은 되돌리거나 임시 보관하지 않습니다. 플러그인은 파일 내용이나 diff 대신 제한된 작업 트리 메타데이터와 경로를 전달하며, Codex는 필요한 변경 내용을 직접 조사합니다. 작업 상태는 메모리에 저장되므로 DSH를 재시작하거나 플러그인을 다시 불러오면 중단된 작업을 자동으로 복구할 수 없습니다.
 

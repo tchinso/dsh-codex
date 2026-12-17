@@ -48,6 +48,29 @@ function harness({ fail = false, failReplan = false, interruptPlan = false, inte
     workingDirectory: { async ensure() { return 'C:\\workspace with spaces\\한글' } },
   }
   const dispose = mount(ctx, workflow)
+  // Exercise the full start/poll sequence for the existing workflow assertions.
+  // The separate asynchronous integration tests inspect each individual call.
+  for (const name of ['codex_plan', 'codex_replan']) {
+    const start = tools.get(name)
+    tools.set(name, { ...start, async execute(args, exec) {
+      const initial = await start.execute(args, exec)
+      if (initial.status !== 'pending') return initial
+      while (true) {
+        if (exec.signal?.aborted) {
+          await tools.get('codex_cancel').execute({}, { ...exec, signal: new AbortController().signal })
+          throw new Error('cancelled')
+        }
+        await new Promise(resolve => setImmediate(resolve))
+        let result
+        try { result = await tools.get('codex_wait').execute({}, exec) } catch (error) {
+          if (!exec.signal?.aborted) throw error
+          await tools.get('codex_cancel').execute({}, { ...exec, signal: new AbortController().signal })
+          throw new Error('cancelled')
+        }
+        if (result.status !== 'pending') return result
+      }
+    } })
+  }
   const agent = { session: { header: { id: 'session-1' }, deriveMessages: () => [] } }
   const signal = new AbortController().signal
   const step = async (messages, next = async () => ({ kind: 'enter', messages })) => listeners.get('agent/pre-step')({ agent, messages, signal }, next)
@@ -58,7 +81,7 @@ function harness({ fail = false, failReplan = false, interruptPlan = false, inte
 
 test('registers the native skill and tools; ordinary messages never call Codex', async () => {
   const h = harness()
-  assert.deepEqual([...h.tools.keys()], ['codex_test', 'codex_plan', 'codex_replan', 'codex_finish'])
+  assert.deepEqual([...h.tools.keys()], ['codex_test', 'codex_plan', 'codex_replan', 'codex_wait', 'codex_cancel', 'codex_finish'])
   assert.equal(h.ctx.skills.skill.name, 'dsh-codex')
   assert.equal(h.ctx.skills.skill.invocation.modelInvocable, false)
   const messages = [h.user('Improve this application.')]
@@ -84,7 +107,6 @@ for (const gesture of ['$dsh-codex', '/dsh-codex']) test(`${gesture} requires th
     assert.equal(decision.messages.length, 1)
     assert.match(h.ctx.skills.skill.content, /Call codex_plan before/)
   }
-  assert.match(h.ctx.skills.skill.content, /timeoutMs/)
   await assert.rejects(h.tools.get('codex_finish').execute({}, { agent: h.agent, signal: h.signal }), /codex_plan/)
   const planned = await h.tools.get('codex_plan').execute({ request: 'paraphrase' }, { agent: h.agent, signal: h.signal })
   assert.equal(planned.plan, 'Complete plan')
@@ -203,7 +225,7 @@ test('plugin text cannot forge activation, and disposal unregisters contribution
   assert.throws(() => explicitRequest([{ source: { kind: 'user' }, content: [{ type: 'text', text: '$dsh-codex' }] }]), /provide a task/)
   const h = harness()
   h.dispose()
-  assert.deepEqual(new Set(h.removed), new Set(['agent/pre-step', 'tools/result', 'dsh-codex', 'dsh-codex-test', 'codex_test', 'codex_plan', 'codex_replan', 'codex_finish']))
+  assert.deepEqual(new Set(h.removed), new Set(['agent/pre-step', 'tools/result', 'dsh-codex', 'dsh-codex-test', 'codex_test', 'codex_plan', 'codex_replan', 'codex_wait', 'codex_cancel', 'codex_finish']))
   assert.equal(h.calls.at(-1).operation, 'dispose')
 })
 

@@ -69,7 +69,7 @@ The plugin's `model` setting takes precedence over the Codex default. Choose a m
 
 `planningEffort` and `replanningEffort` accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, and `persistent`; the default is `high`. Values are passed directly to Codex and support depends on the installed Codex CLI version and selected model. `timeoutSeconds` also applies to `persistent`.
 
-When invoking Codex tools through `run_code`, set the outer `timeoutMs` too. Set it longer than `timeoutSeconds` where the runtime permits (1530000 ms with the defaults). A lower runtime maximum takes precedence. If the outer call times out, the interrupted operation can be retried with a longer limit.
+When `codex_plan` or `codex_replan` returns pending, call `codex_wait` repeatedly until it completes. Each wait lasts at most 30 seconds, so Codex operations can outlast the `run_code` timeout; allow more than 30 seconds for each `run_code` wait call. A started operation continues if `run_code` times out; use `codex_wait` to retrieve the result. The configured `timeoutSeconds` still limits the Codex operation. Call `codex_cancel` to cancel a running operation; starting a new explicit task also cancels the previous operation. Stopping the DSH run alone may leave Codex running in the background; call `codex_cancel` to stop it.
 
 ## Update and uninstall
 
@@ -94,7 +94,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.0.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.1.tgz).Path)" --config.auto-install-peers=true
 ```
 
 Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
@@ -104,7 +104,7 @@ To update the local package, rebuild and pack it, then reinstall it:
 ```powershell
 npm run build
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.0.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.1.tgz).Path)" --config.auto-install-peers=true
 ```
 
 The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.
@@ -143,7 +143,7 @@ The packaged [planning instructions](prompts/plan.md) and [replanning instructio
 
 ## Isolation and lifecycle
 
-The plugin requests Codex's read-only sandbox, with a noninteractive approval policy in the current workspace. On this Windows host, Codex reported that its sandbox needs an update; the plugin refuses to launch Codex until it is ready. A separate minimal model-only call succeeded, but did not verify the sandbox. Configuration can change between the safety preflight and CLI startup, so the preflight does not guarantee isolation. The plugin uses the official CLI's machine-readable events and resumes the exact thread created for the active task; it never uses a global "last session". Calls to a task are serialized, repeated blockers and the replan limit are guarded, and cancellation or timeout terminates plugin-owned processes. The plugin does not delete Codex history.
+The plugin requests Codex's read-only sandbox, with a noninteractive approval policy in the current workspace. On this Windows host, Codex reported that its sandbox needs an update; the plugin refuses to launch Codex until it is ready. A separate minimal model-only call succeeded, but did not verify the sandbox. Configuration can change between the safety preflight and CLI startup, so the preflight does not guarantee isolation. The plugin uses the official CLI's machine-readable events and resumes the exact thread created for the active task; it never uses a global "last session". Calls to a task are serialized, repeated blockers and the replan limit are guarded, and `codex_cancel` or the Codex timeout terminates plugin-owned processes. The plugin does not delete Codex history.
 
 The plugin collects bounded working-tree metadata and paths, rather than file contents or diffs, without resetting or stashing changes. Codex can inspect the workspace directly under its configured read-only sandbox. The plugin keeps task state in memory: after a DSH restart or plugin reload an interrupted workflow cannot currently be resumed automatically.
 
