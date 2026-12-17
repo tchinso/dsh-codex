@@ -47,7 +47,7 @@ export function createWorkflow(config = {}, dependencies = {}) {
 
   function options(workspace, prompt, sessionId, effort, signal) {
     return { workspace, prompt, sessionId, model: config.model || undefined,
-      reasoningEffort: effort || 'high', timeoutMs: (config.timeoutSeconds ?? 570) * 1000, signal };
+      reasoningEffort: effort || 'high', timeoutMs: (config.timeoutSeconds ?? 1500) * 1000, signal };
   }
 
   return {

@@ -61,7 +61,7 @@ For the Desktop profile, add or edit `config` in the existing `dsh-codex` entry 
     planningEffort: high
     replanningEffort: high
     maxReplans: 15
-    timeoutSeconds: 570
+    timeoutSeconds: 1500
     resume: true
 ```
 
@@ -69,7 +69,7 @@ The plugin's `model` setting takes precedence over the Codex default. Choose a m
 
 `planningEffort` and `replanningEffort` accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, and `persistent`; the default is `high`. Values are passed directly to Codex and support depends on the installed Codex CLI version and selected model. `timeoutSeconds` also applies to `persistent`.
 
-When invoking Codex tools through `run_code`, set the outer `timeoutMs` too. Set it longer than `timeoutSeconds` where the runtime permits (600000 ms with the defaults). A lower runtime maximum takes precedence. If the outer call times out, the interrupted operation can be retried with a longer limit.
+When invoking Codex tools through `run_code`, set the outer `timeoutMs` too. Set it longer than `timeoutSeconds` where the runtime permits (1530000 ms with the defaults). A lower runtime maximum takes precedence. If the outer call times out, the interrupted operation can be retried with a longer limit.
 
 ## Update and uninstall
 
@@ -137,7 +137,7 @@ Run `/dsh-codex-test` in DSH to check the bridge with a real Codex request. It r
 
 ## Configuration
 
-DSH exposes the bundle's schema in its plugin settings. Options are the Codex model, independent planning and replanning reasoning efforts, a replan limit (`maxReplans`, default 15), timeout in seconds (default 570), session resumption, and paths to prompt overrides. The default reasoning effort is `high`; an empty model uses the existing Codex default. Use values supported by your installed Codex version. Replanning needs session resumption enabled.
+DSH exposes the bundle's schema in its plugin settings. Options are the Codex model, independent planning and replanning reasoning efforts, a replan limit (`maxReplans`, default 15), timeout in seconds (default 1500), session resumption, and paths to prompt overrides. The default reasoning effort is `high`; an empty model uses the existing Codex default. Use values supported by your installed Codex version. Replanning needs session resumption enabled.
 
 The packaged [planning instructions](prompts/plan.md) and [replanning instructions](prompts/replan.md) can be customized without rebuilding by setting the respective prompt override paths to editable Markdown files outside the installed package. Overrides outside the package survive reinstalls.
 

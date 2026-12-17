@@ -207,7 +207,7 @@ async function execute({ command, workspace, prompt, sessionId, model, reasoning
 
 /** Invoke only the official local CLI. The optional spawn argument is for tests. */
 let cachedLauncher;
-export async function runCodex({ workspace, prompt, sessionId, model, reasoningEffort = 'high', outputSchema, timeoutMs = 600000, signal, spawn = nodeSpawn, command, install = ensureCodex, diagnostic }) {
+export async function runCodex({ workspace, prompt, sessionId, model, reasoningEffort = 'high', outputSchema, timeoutMs = 1500000, signal, spawn = nodeSpawn, command, install = ensureCodex, diagnostic }) {
   if (!path.isAbsolute(workspace) || typeof prompt !== 'string' || !prompt.trim()) throw new Error('A workspace and nonempty prompt are required.');
   if (sessionId && !uuid.test(sessionId)) throw new Error('Invalid Codex session identity.');
   if (!efforts.has(reasoningEffort)) throw new Error('Unsupported Codex reasoning effort.');

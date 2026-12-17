@@ -14,7 +14,7 @@ export const Config = z.object({
   planningEffort: z.union(reasoningEfforts).default('high').description('Planning reasoning effort.'),
   replanningEffort: z.union(reasoningEfforts).default('high').description('Replanning reasoning effort.'),
   maxReplans: z.number().default(15).description('Maximum replans per task.'),
-  timeoutSeconds: z.number().default(570).description('Codex call timeout in seconds.'),
+  timeoutSeconds: z.number().default(1500).description('Codex call timeout in seconds.'),
   resume: z.boolean().default(true).description('Resume the task planning session.'),
   planPromptPath: z.string().description('Optional planning prompt override path.'),
   replanPromptPath: z.string().description('Optional replanning prompt override path.'),

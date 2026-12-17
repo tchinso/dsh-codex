@@ -61,7 +61,7 @@ Desktop 프로필에서는 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
     planningEffort: high
     replanningEffort: high
     maxReplans: 15
-    timeoutSeconds: 570
+    timeoutSeconds: 1500
     resume: true
 ```
 
@@ -69,7 +69,7 @@ Desktop 프로필에서는 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
 
 `planningEffort`와 `replanningEffort`는 `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent`를 지원하며 기본값은 `high`입니다. 설정값은 그대로 Codex에 전달되며 지원 여부는 설치된 Codex CLI 버전과 선택한 모델에 따라 다릅니다. `persistent`에도 `timeoutSeconds`가 적용됩니다.
 
-`run_code`에서 Codex 도구를 호출할 때는 바깥쪽 `timeoutMs`도 설정해야 합니다. 런타임이 허용하는 범위에서 `timeoutSeconds`보다 길게 지정하세요(기본 설정은 600000ms). 런타임 상한이 더 낮으면 그 상한이 먼저 적용됩니다. 외부 호출이 시간 초과로 중단된 경우에는 더 긴 제한으로 재시도할 수 있습니다.
+`run_code`에서 Codex 도구를 호출할 때는 바깥쪽 `timeoutMs`도 설정해야 합니다. 런타임이 허용하는 범위에서 `timeoutSeconds`보다 길게 지정하세요(기본 설정에는 1530000ms). 런타임 상한이 더 낮으면 그 상한이 먼저 적용됩니다. 외부 호출이 시간 초과로 중단된 경우에는 더 긴 제한으로 재시도할 수 있습니다.
 
 ## 업데이트와 삭제
 
@@ -127,7 +127,7 @@ DSH에서 `/dsh-codex-test`를 실행하면 플러그인과 Codex CLI의 실제 
 
 ## 설정
 
-DSH 플러그인 설정에서 Codex 모델, 계획 및 재계획 추론 노력, 최대 재계획 횟수, 호출 제한 시간, 세션 재개와 프롬프트 경로를 설정할 수 있습니다. 기본 추론 노력은 `high`, 제한 시간은 570초입니다. `maxReplans`의 기본값은 15회입니다. 모델을 비워 두면 기존 Codex 기본 모델을 사용합니다. 재계획에는 세션 재개가 필요합니다.
+DSH 플러그인 설정에서 Codex 모델, 계획 및 재계획 추론 노력, 최대 재계획 횟수, 호출 제한 시간, 세션 재개와 프롬프트 경로를 설정할 수 있습니다. 기본 추론 노력은 `high`, 제한 시간은 1500초입니다. `maxReplans`의 기본값은 15회입니다. 모델을 비워 두면 기존 Codex 기본 모델을 사용합니다. 재계획에는 세션 재개가 필요합니다.
 
 [계획 프롬프트](prompts/plan.md)와 [재계획 프롬프트](prompts/replan.md)를 패키지 외부의 Markdown 파일로 복사하고 해당 경로를 설정하면 재빌드 없이 수정할 수 있으며 업데이트 후에도 유지됩니다.
 

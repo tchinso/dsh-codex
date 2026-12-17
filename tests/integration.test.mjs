@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mount, explicitRequest, relevantContext, Config } from '../src/index.mjs'
 
 test('accepts Codex reasoning effort settings for both planning stages', () => {
-  assert.equal(Config({}).timeoutSeconds, 570)
+  assert.equal(Config({}).timeoutSeconds, 1500)
   assert.equal(Config({}).maxReplans, 15)
   for (const effort of ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']) {
     const config = Config({ planningEffort: effort, replanningEffort: effort })

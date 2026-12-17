@@ -49,7 +49,7 @@ test('planning and replanning keep sessions isolated and preserve task details',
   const plan = await workflow.plan({ request: '$dsh-codex 정확한 요청', context: 'prior decision' }, { ...a, newTask: true });
   assert.equal(plan.plan, 'answer 1');
   assert.equal(calls[0].reasoningEffort, 'max');
-  assert.equal(calls[0].timeoutMs, 570000);
+  assert.equal(calls[0].timeoutMs, 1500000);
   assert.match(calls[0].outputSchema, /plan\.schema\.json$/);
   assert.match(calls[0].prompt, /\$dsh-codex 정확한 요청/);
   assert.match(calls[0].prompt, /prior decision/);
