@@ -69,7 +69,9 @@ The plugin's `model` setting takes precedence over the Codex default. Choose a m
 
 `planningEffort` and `replanningEffort` accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, and `persistent`; the default is `high`. Values are passed directly to Codex and support depends on the installed Codex CLI version and selected model. `timeoutSeconds` also applies to `persistent`.
 
-When `codex_plan` or `codex_replan` returns pending, call `codex_wait` repeatedly until it completes. Each wait lasts at most 30 seconds, so Codex operations can outlast the `run_code` timeout; allow more than 30 seconds for each `run_code` wait call. A started operation continues if `run_code` times out; use `codex_wait` to retrieve the result. The configured `timeoutSeconds` still limits the Codex operation. Call `codex_cancel` to cancel a running operation; starting a new explicit task also cancels the previous operation. Stopping the DSH run alone may leave Codex running in the background; call `codex_cancel` to stop it.
+When `codex_plan` or `codex_replan` returns pending, call `codex_wait` in a loop inside one `run_code` call until it completes. Each wait lasts at most 30 seconds; set the `run_code` timeout to 600000ms or the host's maximum. A started operation continues if `run_code` times out; run the wait loop again to retrieve the result. The configured `timeoutSeconds` still limits the Codex operation. Call `codex_cancel` to cancel a running operation; starting a new explicit task also cancels the previous operation. Stopping the DSH run alone may leave Codex running in the background; call `codex_cancel` to stop it.
+
+DSH may issue a repeated-tool reminder during a normal `codex_wait` or immediately after it completes. The plugin guides the agent to use the latest result: keep waiting if pending, or follow the completed plan. Reminders for other repeated tools still apply.
 
 ## Update and uninstall
 
@@ -94,7 +96,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.1.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.2.tgz).Path)" --config.auto-install-peers=true
 ```
 
 Replace `web` with your DSH profile name. `dsh plugin` forwards the package operation to pnpm and enables the bundle in that profile. Restart DSH if its plugin changes are not applied live. For the `desktop` profile, use the DSH command shipped with the Desktop installation; the npm CLI cannot manage that profile.
@@ -104,7 +106,7 @@ To update the local package, rebuild and pack it, then reinstall it:
 ```powershell
 npm run build
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.1.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.2.tgz).Path)" --config.auto-install-peers=true
 ```
 
 The `dsh plugin` commands update the selected DSH profile; the build commands run in the checkout. No package is published. The plugin is not installed into Codex.

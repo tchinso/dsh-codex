@@ -69,7 +69,9 @@ Desktop 프로필에서는 `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml
 
 `planningEffort`와 `replanningEffort`는 `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent`를 지원하며 기본값은 `high`입니다. 설정값은 그대로 Codex에 전달되며 지원 여부는 설치된 Codex CLI 버전과 선택한 모델에 따라 다릅니다. `persistent`에도 `timeoutSeconds`가 적용됩니다.
 
-`codex_plan`과 `codex_replan`이 대기 상태를 반환하면 `codex_wait`를 완료될 때까지 반복 호출합니다. 각 호출은 최대 30초 동안 기다리므로 `run_code`의 시간 제한보다 긴 Codex 작업도 처리할 수 있습니다. `run_code`의 대기 호출 제한 시간은 30초보다 길게 설정하세요. 시작된 작업은 `run_code`가 시간 초과되어도 계속되며 `codex_wait`로 결과를 확인할 수 있습니다. Codex 자체에는 설정된 `timeoutSeconds`가 적용됩니다. 실행 중인 작업은 `codex_cancel`로 취소할 수 있으며, 새 명시적 작업을 시작해도 이전 작업이 취소됩니다. DSH 실행만 중지하면 백그라운드 Codex 작업은 계속될 수 있으므로 취소하려면 `codex_cancel`을 호출하세요.
+`codex_plan`과 `codex_replan`이 대기 상태를 반환하면 하나의 `run_code` 안에서 `codex_wait`를 완료될 때까지 반복 호출합니다. 각 대기는 최대 30초이며, `run_code`의 제한 시간은 600000ms 또는 호스트에서 허용하는 최댓값으로 설정합니다. 시작된 작업은 `run_code`가 시간 초과되어도 계속되며 대기 루프를 다시 실행해 결과를 확인할 수 있습니다. Codex 자체에는 설정된 `timeoutSeconds`가 적용됩니다. 실행 중인 작업은 `codex_cancel`로 취소할 수 있으며, 새 명시적 작업을 시작해도 이전 작업이 취소됩니다. DSH 실행만 중지하면 백그라운드 Codex 작업은 계속될 수 있으므로 취소하려면 `codex_cancel`을 호출하세요.
+
+DSH의 반복 도구 호출 알림은 정상적인 `codex_wait` 대기 중이나 완료 직후에도 나타날 수 있습니다. 플러그인은 마지막 대기 결과에 따라 계속 기다리거나 완료된 계획을 따르도록 안내합니다. 다른 도구의 반복 호출에 대한 알림은 그대로 적용됩니다.
 
 ## 업데이트와 삭제
 
@@ -94,7 +96,7 @@ npm install
 npm run build
 npm test
 npm pack
-dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.1.tgz).Path)" --config.auto-install-peers=true
+dsh plugin --profile web add "file:$((Resolve-Path .\dsh-codex-0.7.2.tgz).Path)" --config.auto-install-peers=true
 ```
 
 로컬 패키지를 업데이트할 때도 다시 빌드하고 패키징한 후 마지막 설치 명령을 실행하세요.

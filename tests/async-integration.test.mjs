@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { mount } from '../src/index.mjs'
+
+function runWaitExample(tools, inspect) {
+  const skill = readFileSync(new URL('../skills/dsh-codex/SKILL.md', import.meta.url), 'utf8')
+  const example = skill.match(/```js\s*\n([\s\S]*?)\n```/)
+  assert.ok(example, 'the skill should include the wait example')
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+  return new AsyncFunction('tools', 'inspect', example[1])(tools, inspect)
+}
 
 function harness() {
   const tools = new Map()
@@ -71,6 +80,114 @@ test('planning and replanning outlive short calls and are collected through poll
   h.operations[1].resolve({ status: 'replanned', instructions: 'continue' })
   await h.tick()
   assert.equal((await h.call('codex_wait', a)).instructions, 'continue')
+  h.dispose()
+})
+
+test('pending waits explain repetition while completed results remain distinguishable', async t => {
+  const h = harness(), a = h.agent('a')
+  await h.activate(a)
+  const started = await h.call('codex_plan', a)
+  assert.equal(started.status, 'pending')
+  assert.match(started.waitGuidance, /codex_wait/i)
+  assert.match(started.waitGuidance, /repeat|repetition/i)
+  await h.tick()
+
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (let i = 0; i < 3; i++) {
+    const waiting = h.call('codex_wait', a)
+    t.mock.timers.tick(30000)
+    const result = await waiting
+    assert.equal(result.status, 'pending')
+    assert.match(result.waitGuidance, /codex_wait/i)
+    assert.match(result.waitGuidance, /repeat|repetition/i)
+    assert.equal(h.operations.length, 1)
+  }
+  t.mock.timers.reset()
+  h.operations[0].resolve({ status: 'planned', plan: 'original plan' })
+  await h.tick()
+  const completed = await h.call('codex_wait', a)
+  assert.equal(completed.status, 'planned')
+  assert.equal(completed.plan, 'original plan')
+  assert.equal(completed.waitGuidance, undefined)
+  assert.match(completed.workflowGuidance, /repeat.*(?:notice|reminder)|(?:notice|reminder).*repeat/i)
+
+  const replanning = await h.call('codex_replan', a, { blocker: 'checkpoint', unresolvedDecisions: 'next step' })
+  assert.equal(replanning.status, 'pending')
+  assert.match(replanning.waitGuidance, /repeat|repetition/i)
+  await h.tick()
+  h.operations[1].resolve({ status: 'replanned', instructions: 'original instructions' })
+  await h.tick()
+  const replanned = await h.call('codex_wait', a)
+  assert.equal(replanned.status, 'replanned')
+  assert.equal(replanned.instructions, 'original instructions')
+  assert.equal(replanned.waitGuidance, undefined)
+  assert.match(replanned.workflowGuidance, /repeat.*(?:notice|reminder)|(?:notice|reminder).*repeat/i)
+  h.dispose()
+})
+
+test('failed operations remain errors after repeated pending waits', async t => {
+  const h = harness(), a = h.agent('a')
+  await h.activate(a)
+  await h.call('codex_plan', a)
+  await h.tick()
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (let i = 0; i < 3; i++) {
+    const waiting = h.call('codex_wait', a)
+    t.mock.timers.tick(30000)
+    assert.equal((await waiting).status, 'pending')
+  }
+  t.mock.timers.reset()
+  h.operations[0].reject(new Error('authentication failed'))
+  await h.tick()
+  await assert.rejects(h.call('codex_wait', a), /authentication failed/)
+  assert.equal(h.operations.length, 1)
+  h.dispose()
+})
+
+test('a single polling program returns the result after a long wait', async t => {
+  const h = harness(), a = h.agent('a')
+  await h.activate(a)
+  await h.call('codex_plan', a)
+  await h.tick()
+  const tools = { codex_wait: args => h.call('codex_wait', a, args) }
+  const inspected = []
+  const inspect = value => inspected.push(value)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const program = runWaitExample(tools, inspect)
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(30000)
+    await h.tick()
+    assert.deepEqual(inspected, [])
+    assert.equal(h.operations.length, 1)
+  }
+  h.operations[0].resolve({ status: 'planned', plan: 'long-running plan' })
+  await program
+  assert.equal(inspected.length, 1)
+  assert.equal(inspected[0].plan, 'long-running plan')
+  t.mock.timers.reset()
+  h.dispose()
+})
+
+test('a single polling program propagates an operation failure', async t => {
+  const h = harness(), a = h.agent('a')
+  await h.activate(a)
+  await h.call('codex_plan', a)
+  await h.tick()
+  const tools = { codex_wait: args => h.call('codex_wait', a, args) }
+  const inspected = []
+  const inspect = value => inspected.push(value)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const program = runWaitExample(tools, inspect)
+  const rejected = assert.rejects(program, /authentication failed/)
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(30000)
+    await h.tick()
+  }
+  h.operations[0].reject(new Error('authentication failed'))
+  await rejected
+  assert.deepEqual(inspected, [])
+  assert.equal(h.operations.length, 1)
+  t.mock.timers.reset()
   h.dispose()
 })
 

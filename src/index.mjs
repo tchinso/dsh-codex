@@ -25,6 +25,8 @@ const skillContent = readFileSync(skillPath, 'utf8')
 const testSkillPath = new URL('../skills/dsh-codex-test/SKILL.md', import.meta.url)
 const testSkillContent = readFileSync(testSkillPath, 'utf8')
 const replanGuidance = 'Implement Codex instructions with DSH tools. Codex owns technical decisions: before any implementation choice, fix, tradeoff, or verification strategy not explicitly settled by Codex, stop and call codex_replan with the decision and evidence. Also call at planned checkpoints when substantial work remains. Execute unambiguous mechanical details; preserve completed work and valid checks. If replanning fails, stop and report the failure.'
+const waitGuidance = 'This Codex operation is still running. Repeated codex_wait calls are expected while it is pending, even if DSH warns about a repeated run_code call. Wait for this operation again; do not start another plan or replan. If a wait returns a completed result, follow that result; if it fails, stop and report the error.'
+const completedWaitGuidance = 'If a DSH repeated-tool notice refers to the codex_wait that returned this result, follow the completed result instead of waiting again.'
 const failureMessage = error => error instanceof Error && error.message ? error.message : 'Unknown error.'
 const textOutput = {
   schema: { type: 'object', additionalProperties: true, properties: {} },
@@ -112,7 +114,7 @@ export function mount(ctx, workflow) {
         controller.signal.throwIfAborted()
         const result = await action(AbortSignal.any([controller.signal, lifecycle.signal]))
         operation.status = 'completed'
-        operation.result = { ...result, workflowGuidance: replanGuidance }
+        operation.result = { ...result, workflowGuidance: `${replanGuidance} ${completedWaitGuidance}` }
         state.status = 'planned'
       } catch (error) {
         if (controller.signal.aborted || lifecycle.signal.aborted) {
@@ -126,7 +128,7 @@ export function mount(ctx, workflow) {
         }
       }
     })()
-    return { status: 'pending' }
+    return { status: 'pending', waitGuidance }
   }
   const waitForOperation = async (operation, signal) => {
     if (signal?.aborted) signal.throwIfAborted()
@@ -146,7 +148,7 @@ export function mount(ctx, workflow) {
         if (abort) signal.removeEventListener('abort', abort)
       }
     }
-    if (operation.status === 'pending') return { status: 'pending' }
+    if (operation.status === 'pending') return { status: 'pending', waitGuidance }
     if (operation.status === 'failed') throw new Error('Codex ' + operation.kind + ' failed: ' + operation.error + '. Report the failure and stop this task.')
     if (operation.status === 'cancelled') return { status: 'cancelled' }
     return operation.result
